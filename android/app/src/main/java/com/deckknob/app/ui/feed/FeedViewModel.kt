@@ -101,7 +101,20 @@ class FeedViewModel @Inject constructor(
                 val cap = p.caption.lowercase()
                 cap.contains(kw) || cap.contains(kw2) || cap.contains("#$kw")
             }
+            viewModelScope.launch {
+            postRepository.postLikeState.collect { updates ->
+                if (updates.isEmpty()) return@collect
+                posts = posts.map { p ->
+                    val upd = updates[p.id]
+                    if (upd != null && (p.isLiked != upd.first || p.likesCount != upd.second)) {
+                        p.copy(likesCount = upd.second).apply { isLiked = upd.first }
+                    } else {
+                        p
+                    }
+                }
+            }
         }
+    }
 
     fun loadFeed() {
         viewModelScope.launch {
@@ -198,9 +211,11 @@ class FeedViewModel @Inject constructor(
         }
     }
 
+    private val inFlightLikes = mutableSetOf<String>()
+
     fun toggleLike(post: PostDto) {
         val postId = post.id
-        if (postId.isEmpty()) return
+        if (postId.isEmpty() || !inFlightLikes.add(postId)) return
         val currentlyLiked = post.isLiked
         val newLiked = !currentlyLiked
         val newCount = (post.likesCount + if (newLiked) 1 else -1).coerceAtLeast(0)
@@ -210,6 +225,7 @@ class FeedViewModel @Inject constructor(
                 it.copy(likesCount = newCount).apply { isLiked = newLiked }
             } else it
         }
+        postRepository.publishLikeState(postId, newLiked, newCount)
 
         viewModelScope.launch {
             val res = if (newLiked) postRepository.likePost(postId) else postRepository.unlikePost(postId)
@@ -219,8 +235,10 @@ class FeedViewModel @Inject constructor(
                         it.copy(likesCount = post.likesCount).apply { isLiked = currentlyLiked }
                     } else it
                 }
+                postRepository.publishLikeState(postId, currentlyLiked, post.likesCount)
                 error = res.exceptionOrNull()?.message ?: "Could not update reaction"
             }
+            inFlightLikes.remove(postId)
         }
     }
 

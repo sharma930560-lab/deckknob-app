@@ -77,6 +77,7 @@ import com.deckknob.app.ui.components.AnnouncementBanner
 
 import com.deckknob.app.ui.components.DeckKnobLogo
 
+import com.deckknob.app.ui.components.AnimatedFireLikeButton
 import com.deckknob.app.ui.components.FireReactionOverlay
 
 import com.deckknob.app.ui.components.HashtagText
@@ -1402,13 +1403,11 @@ fun PostCard(
                         detectTapGestures(
 
                             onDoubleTap = { offset ->
-
                                 tapOffset = offset
-
                                 showBurst = true
-
-                                onToggleLike()
-
+                                if (!post.isLiked) {
+                                    onToggleLike()
+                                }
                             }
 
                         )
@@ -1517,41 +1516,11 @@ fun PostCard(
 
         ) {
 
-            Row(
-
-                verticalAlignment = Alignment.CenterVertically,
-
-                modifier = Modifier.clickable { onToggleLike() }
-
-            ) {
-
-                Icon(
-
-                    imageVector = if (post.isLiked) Icons.Filled.Whatshot else Icons.Outlined.Whatshot,
-
-                    contentDescription = "Fire Reaction",
-
-                    tint = if (post.isLiked) DeckKnobYellow else Color.White,
-
-                    modifier = Modifier.size(24.dp)
-
-                )
-
-                Spacer(modifier = Modifier.width(6.dp))
-
-                Text(
-
-                    text = "${post.likesCount}",
-
-                    color = if (post.isLiked) DeckKnobYellow else Color.White,
-
-                    fontWeight = FontWeight.Bold,
-
-                    fontSize = 13.sp
-
-                )
-
-            }
+            AnimatedFireLikeButton(
+                isLiked = post.isLiked,
+                likesCount = post.likesCount,
+                onToggleLike = onToggleLike
+            )
 
 
 

@@ -12,6 +12,37 @@ data class AnnouncementBannerConfig(
 )
 
 @IgnoreExtraProperties
+data class WhatsNewAnnouncement(
+    val id: String = OFFICIAL_ID,
+    val enabled: Boolean = true,
+    val title: String = "DECKKNOB — What's New",
+    val subtitle: String = "A better DJ community experience is taking shape.",
+    val intro: String = "We're continuously improving DECKKNOB to make your DJ community experience smoother and more enjoyable.\n\nOur latest development update includes:",
+    val highlights: List<String> = OFFICIAL_HIGHLIGHTS,
+    val importantNotice: String = "Some improvements are part of the upcoming v1.0.5 update and may not yet be available in your installed app.\n\nBackground and terminated-app push notifications remain limited under the current Firebase Spark infrastructure.",
+    val footer: String = "Thank you for being part of DECKKNOB. Keep connecting, sharing and growing together.",
+    val versionLabel: String = "Update Preview • v1.0.5"
+) {
+    companion object {
+        const val OFFICIAL_ID = "whats_new_v1_0_5_preview"
+
+        val OFFICIAL_HIGHLIGHTS = listOf(
+            "Improved Feed and Post navigation.",
+            "Better Profile and Social connections.",
+            "Enhanced Follow and Unfollow experience.",
+            "Animated Fire Like interaction.",
+            "Improved Direct Messaging and Group Chats.",
+            "Better group message presentation and unread indicators.",
+            "Improved notification preferences and foreground notifications.",
+            "Feed performance improvements and smoother pagination.",
+            "Better offline handling and app stability."
+        )
+
+        fun officialDefault(): WhatsNewAnnouncement = WhatsNewAnnouncement()
+    }
+}
+
+@IgnoreExtraProperties
 data class RemoteModuleConfig(
     val id: String = "",
     val name: String = "",
@@ -34,6 +65,7 @@ data class RemoteAppConfig(
         "maintenance_mode" to false
     ),
     val announcementBanner: AnnouncementBannerConfig? = null,
+    val whatsNew: WhatsNewAnnouncement? = null,
     val stagedRolloutPercentage: Int = 100,
     val remoteModules: Map<String, RemoteModuleConfig> = emptyMap()
 ) {

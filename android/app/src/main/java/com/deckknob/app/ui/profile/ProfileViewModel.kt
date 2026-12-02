@@ -131,6 +131,19 @@ class ProfileViewModel @Inject constructor(
                 }
             }
         }
+        viewModelScope.launch {
+            postRepository.postLikeState.collect { updates ->
+                if (updates.isEmpty()) return@collect
+                userPosts = userPosts.map { p ->
+                    val upd = updates[p.id]
+                    if (upd != null && (p.isLiked != upd.first || p.likesCount != upd.second)) {
+                        p.copy(likesCount = upd.second).apply { isLiked = upd.first }
+                    } else {
+                        p
+                    }
+                }
+            }
+        }
     }
 
     fun loadProfile() {

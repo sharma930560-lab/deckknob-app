@@ -18,7 +18,9 @@ data class ChatDto(
     val lastMessageAt: Timestamp? = null,
     val lastSenderId: String? = null,
     val readBy: List<String> = emptyList(),
-    val otherUser: UserDto? = null
+    val otherUser: UserDto? = null,
+    val lastSenderName: String? = null,
+    val memberAvatars: List<String> = emptyList()
 ) {
     val isGroup: Boolean
         get() = type == "group"

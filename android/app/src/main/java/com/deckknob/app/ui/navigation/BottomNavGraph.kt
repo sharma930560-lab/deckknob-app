@@ -49,6 +49,11 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
     /** In-App OTA Update Center & Release Management. Route = "update_center" */
     object UpdateCenter : Screen("update_center", "App Updates", Icons.Default.SystemUpdate)
 
+    /** Post Detail view. Route = "post_detail/{postId}" */
+    object PostDetail : Screen("post_detail/{postId}", "Post", Icons.Default.Photo) {
+        fun createRoute(postId: String) = if (postId.isNotBlank()) "post_detail/$postId" else "feed"
+    }
+
     companion object {
         val Klyps: Screen get() = Reels
     }

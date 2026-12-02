@@ -2,7 +2,10 @@ package com.deckknob.app.ui.navigation
 
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -78,8 +81,63 @@ fun AppNavigation(
             )
         }
         composable("main") {
+            val pendingNotification by viewModel.pendingNotification.collectAsState()
+            val inAppAlert by viewModel.inAppAlert.collectAsState()
+            val quotaTelemetry by viewModel.quotaTelemetry.collectAsState()
+            val whatsNewAnnouncement by viewModel.whatsNewAnnouncement.collectAsState()
+            val showWhatsNewDialog by viewModel.showWhatsNewDialog.collectAsState()
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            LaunchedEffect(authState.userId) {
+                viewModel.evaluateWhatsNewForUser(authState.userId)
+            }
+
+            DisposableEffect(lifecycleOwner, authState.userId) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> viewModel.startForegroundObservers(authState.userId)
+                        Lifecycle.Event.ON_PAUSE,
+                        Lifecycle.Event.ON_STOP -> viewModel.stopForegroundObservers()
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    viewModel.startForegroundObservers(authState.userId)
+                }
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    viewModel.stopForegroundObservers()
+                }
+            }
+
             MainScreen(
                 windowSizeClass = windowSizeClass,
+                currentUserId = authState.userId,
+                pendingNotification = pendingNotification,
+                inAppAlert = inAppAlert,
+                quotaWarningMessage = quotaTelemetry.quotaWarningMessage,
+                whatsNewAnnouncement = whatsNewAnnouncement,
+                showWhatsNewDialog = showWhatsNewDialog,
+                activeScreenTracker = viewModel.activeScreenTracker,
+                onResolveNotificationDestination = { payload, uid ->
+                    viewModel.resolveValidatedDestination(payload, uid)
+                },
+                onConsumeNotification = { notificationId ->
+                    viewModel.consumeNotification(notificationId)
+                },
+                onOpenInAppAlert = { payload ->
+                    viewModel.openInAppAlert(payload)
+                },
+                onDismissInAppAlert = {
+                    viewModel.dismissInAppAlert()
+                },
+                onDismissQuotaWarning = {
+                    viewModel.dismissQuotaWarning()
+                },
+                onDismissWhatsNew = {
+                    viewModel.dismissWhatsNew(authState.userId)
+                },
                 onLogout = {
                     viewModel.logout()
                 }

@@ -45,6 +45,7 @@ private val GENRE_OPTIONS = listOf(
     "Hip-Hop", "Trap", "Bass Music", "Other"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     targetUid: String? = null,
@@ -52,10 +53,17 @@ fun ProfileScreen(
     onSettingsClick: () -> Unit = {},
     onOpenChat: ((String) -> Unit)? = null,
     onOpenUserProfile: ((String) -> Unit)? = null,
+    onOpenPostDetail: ((String) -> Unit)? = null,
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     LaunchedEffect(targetUid) {
         viewModel.loadUserProfile(targetUid)
+    }
+
+    LaunchedEffect(viewModel.selectedTab, viewModel.isOtherUser) {
+        if (viewModel.selectedTab == 2 && !viewModel.isOtherUser) {
+            viewModel.loadSavedVault()
+        }
     }
 
     val user = viewModel.currentUser
@@ -278,43 +286,53 @@ fun ProfileScreen(
                         )
                     }
 
-                    // Social Links Row (Feature D & E)
-                    val hasSocials = !user?.website.isNullOrEmpty() ||
-                            !user?.instagram.isNullOrEmpty() ||
-                            !user?.soundcloud.isNullOrEmpty() ||
-                            !user?.youtube.isNullOrEmpty()
+                    // Social Links Row (Responsive FlowRow, validated via UrlLauncher)
+                    val websiteVal = user?.website?.trim().orEmpty()
+                    val instagramVal = user?.instagram?.trim().orEmpty()
+                    val soundcloudVal = user?.soundcloud?.trim().orEmpty()
+                    val youtubeVal = user?.youtube?.trim().orEmpty()
+                    val hasSocials = websiteVal.isNotEmpty() ||
+                        instagramVal.isNotEmpty() ||
+                        soundcloudVal.isNotEmpty() ||
+                        youtubeVal.isNotEmpty()
+
                     if (hasSocials) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Spacer(modifier = Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (!user?.website.isNullOrEmpty()) {
+                            if (websiteVal.isNotEmpty()) {
                                 SocialChip(
                                     label = "Website",
                                     icon = Icons.Default.Language,
-                                    onClick = { UrlLauncher.openUrl(context, user.website, UrlLauncher.Platform.GENERIC) }
+                                    onClick = { UrlLauncher.openUrl(context, websiteVal, UrlLauncher.Platform.GENERIC) }
                                 )
                             }
-                            if (!user?.instagram.isNullOrEmpty()) {
+                            if (instagramVal.isNotEmpty()) {
+                                val igLabel = if (instagramVal.startsWith("http", ignoreCase = true) || instagramVal.contains("instagram.com", ignoreCase = true)) {
+                                    "Instagram"
+                                } else {
+                                    "@${instagramVal.removePrefix("@")}"
+                                }
                                 SocialChip(
-                                    label = "@${user.instagram}",
+                                    label = igLabel,
                                     icon = Icons.Default.Share,
-                                    onClick = { UrlLauncher.openUrl(context, user.instagram, UrlLauncher.Platform.INSTAGRAM) }
+                                    onClick = { UrlLauncher.openUrl(context, instagramVal, UrlLauncher.Platform.INSTAGRAM) }
                                 )
                             }
-                            if (!user?.soundcloud.isNullOrEmpty()) {
+                            if (soundcloudVal.isNotEmpty()) {
                                 SocialChip(
                                     label = "SoundCloud",
                                     icon = Icons.Default.Headphones,
-                                    onClick = { UrlLauncher.openUrl(context, user.soundcloud, UrlLauncher.Platform.SOUNDCLOUD) }
+                                    onClick = { UrlLauncher.openUrl(context, soundcloudVal, UrlLauncher.Platform.SOUNDCLOUD) }
                                 )
                             }
-                            if (!user?.youtube.isNullOrEmpty()) {
+                            if (youtubeVal.isNotEmpty()) {
                                 SocialChip(
                                     label = "YouTube",
                                     icon = Icons.Default.PlayArrow,
-                                    onClick = { UrlLauncher.openUrl(context, user.youtube, UrlLauncher.Platform.YOUTUBE) }
+                                    onClick = { UrlLauncher.openUrl(context, youtubeVal, UrlLauncher.Platform.YOUTUBE) }
                                 )
                             }
                         }
@@ -555,26 +573,59 @@ fun ProfileScreen(
                                 EmptyTabState(
                                     icon = Icons.Default.PhotoLibrary,
                                     title = "NO POSTS YET",
-                                    subtitle = "Moments and music updates you share will appear here."
+                                    subtitle = if (!viewModel.isOtherUser) {
+                                        "Moments and music updates you share will appear here."
+                                    } else {
+                                        "This artist hasn't shared any posts yet."
+                                    }
                                 )
                             } else {
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(3),
-                                    modifier = Modifier.height(300.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    items(viewModel.userPosts) { post ->
-                                        AsyncImage(
-                                            model = post.mediaUrl,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .aspectRatio(1f)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(Color(0xFF18181B)),
-                                            contentScale = ContentScale.Crop
-                                        )
+                                    viewModel.userPosts.chunked(3).forEach { rowPosts ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            rowPosts.forEach { post ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .aspectRatio(1f)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color(0xFF18181B))
+                                                        .border(0.5.dp, Color(0xFF27272A), RoundedCornerShape(8.dp))
+                                                        .clickable(enabled = post.id.isNotBlank()) {
+                                                            onOpenPostDetail?.invoke(post.id)
+                                                        }
+                                                ) {
+                                                    AsyncImage(
+                                                        model = post.mediaUrl,
+                                                        contentDescription = post.caption.ifBlank { "Profile post" },
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        contentScale = ContentScale.Crop
+                                                    )
+                                                    if (post.mediaType.equals("video", ignoreCase = true)) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.PlayCircleFilled,
+                                                            contentDescription = "Video post",
+                                                            tint = Color.White.copy(alpha = 0.9f),
+                                                            modifier = Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(6.dp)
+                                                                .size(18.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            repeat(3 - rowPosts.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.height(84.dp))
                                 }
                             }
                         }
@@ -644,11 +695,56 @@ fun ProfileScreen(
                             }
                         }
                         2 -> {
-                            EmptyTabState(
-                                icon = Icons.Default.BookmarkBorder,
-                                title = "SAVED VAULT",
-                                subtitle = "Only you can see what you've saved for later."
-                            )
+                            if (viewModel.isOtherUser) {
+                                EmptyTabState(
+                                    icon = Icons.Default.Lock,
+                                    title = "PRIVATE VAULT",
+                                    subtitle = "Saved posts are only visible to the account owner."
+                                )
+                            } else if (viewModel.savedPosts.isEmpty()) {
+                                EmptyTabState(
+                                    icon = Icons.Default.BookmarkBorder,
+                                    title = "SAVED VAULT",
+                                    subtitle = "Only you can see what you've saved for later."
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    viewModel.savedPosts.chunked(3).forEach { rowPosts ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            rowPosts.forEach { post ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .aspectRatio(1f)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color(0xFF18181B))
+                                                        .border(0.5.dp, Color(0xFF27272A), RoundedCornerShape(8.dp))
+                                                        .clickable(enabled = post.id.isNotBlank()) {
+                                                            onOpenPostDetail?.invoke(post.id)
+                                                        }
+                                                ) {
+                                                    AsyncImage(
+                                                        model = post.mediaUrl,
+                                                        contentDescription = post.caption.ifBlank { "Saved post" },
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        contentScale = ContentScale.Crop
+                                                    )
+                                                }
+                                            }
+                                            repeat(3 - rowPosts.size) {
+                                                Spacer(modifier = Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(84.dp))
+                                }
+                            }
                         }
                         3 -> {
                             Column(modifier = Modifier.fillMaxWidth()) {

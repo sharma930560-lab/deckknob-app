@@ -42,6 +42,11 @@ class SocialRepository @Inject constructor(
         }
     }
 
+    fun clearUserSessionState() {
+        _followingState.value = emptyMap()
+        inFlightFollowOperations.clear()
+    }
+
     /**
      * Updates follow relationship state locally in the shared cache.
      */
@@ -365,12 +370,11 @@ class SocialRepository @Inject constructor(
             val coll = firestore.collection("followers")
                 .document(targetUid)
                 .collection("userFollowers")
-            val snap = try {
-                coll.orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get().await()
+            val docs = try {
+                coll.orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get().await().documents
             } catch (e: Exception) {
-                coll.limit(50).get().await()
+                coll.limit(50).get().await().documents
             }
-            val docs = if (snap.isEmpty) coll.limit(50).get().await().documents else snap.documents
 
             val uids = docs.map { doc ->
                 doc.getString("followerUid") ?: doc.getString("followerId") ?: doc.id
@@ -397,12 +401,11 @@ class SocialRepository @Inject constructor(
             val coll = firestore.collection("following")
                 .document(targetUid)
                 .collection("userFollowing")
-            val snap = try {
-                coll.orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get().await()
+            val docs = try {
+                coll.orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get().await().documents
             } catch (e: Exception) {
-                coll.limit(50).get().await()
+                coll.limit(50).get().await().documents
             }
-            val docs = if (snap.isEmpty) coll.limit(50).get().await().documents else snap.documents
 
             val uids = docs.map { doc ->
                 doc.getString("targetUid") ?: doc.id

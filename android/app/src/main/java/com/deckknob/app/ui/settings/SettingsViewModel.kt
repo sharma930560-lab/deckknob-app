@@ -6,8 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.deckknob.app.data.model.UserDto
+import com.deckknob.app.data.model.update.WhatsNewAnnouncement
 import com.deckknob.app.data.repository.AuthRepository
 import com.deckknob.app.data.session.SessionManager
+import com.deckknob.app.notifications.AnnouncementManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -16,7 +18,8 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val authRepository: AuthRepository,
-    private val sessionManager: SessionManager
+    private val sessionManager: SessionManager,
+    private val announcementManager: AnnouncementManager
 ) : ViewModel() {
 
     var currentUser by mutableStateOf<UserDto?>(null)
@@ -41,6 +44,10 @@ class SettingsViewModel @Inject constructor(
     var showNotificationsDialog by mutableStateOf(false)
     var showHelpCenterDialog by mutableStateOf(false)
     var showReportProblemDialog by mutableStateOf(false)
+    var showWhatsNewDialog by mutableStateOf(false)
+
+    val currentWhatsNew: WhatsNewAnnouncement
+        get() = announcementManager.activeAnnouncement.value ?: WhatsNewAnnouncement.officialDefault()
 
     // Report a Problem State
     var reportCategory by mutableStateOf("Playback Bug")
@@ -71,6 +78,10 @@ class SettingsViewModel @Inject constructor(
                     hideLikeCounts = profile.hideLikes
                     selectedRole = profile.role
                     reportEmail = profile.email
+                    notifyPush = profile.notifyPush
+                    notifyDMs = profile.notifyDMs
+                    notifyEvents = profile.notifyEvents
+                    notifyActivity = profile.notifyActivity
                 }
             }
             isLoading = false
@@ -108,6 +119,40 @@ class SettingsViewModel @Inject constructor(
                     showAccountTypeDialog = false
                     message = "Switched to ${newRole.uppercase()} account"
                 }
+        }
+    }
+
+    fun updateNotificationPreferences(
+        push: Boolean = notifyPush,
+        dms: Boolean = notifyDMs,
+        events: Boolean = notifyEvents,
+        activity: Boolean = notifyActivity
+    ) {
+        val prevPush = notifyPush
+        val prevDms = notifyDMs
+        val prevEvents = notifyEvents
+        val prevActivity = notifyActivity
+
+        notifyPush = push
+        notifyDMs = dms
+        notifyEvents = events
+        notifyActivity = activity
+
+        viewModelScope.launch {
+            authRepository.updateNotificationPreferences(
+                notifyPush = push,
+                notifyDMs = dms,
+                notifyEvents = events,
+                notifyActivity = activity
+            ).onSuccess { updated ->
+                currentUser = updated
+            }.onFailure {
+                notifyPush = prevPush
+                notifyDMs = prevDms
+                notifyEvents = prevEvents
+                notifyActivity = prevActivity
+                message = "Failed to save notification preferences"
+            }
         }
     }
 

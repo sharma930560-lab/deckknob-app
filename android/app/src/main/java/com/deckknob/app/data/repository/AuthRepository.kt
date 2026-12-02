@@ -5,13 +5,16 @@ import com.deckknob.app.data.model.UserDto
 import com.deckknob.app.data.model.DemoPlaylistDto
 import com.deckknob.app.data.model.UsernameCheckResponse
 import com.deckknob.app.data.model.UsernameMapping
+import com.deckknob.app.data.remote.FirestoreQuotaMonitor
 import com.deckknob.app.data.session.SessionManager
 import com.deckknob.app.util.DeckKnobLogger
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
@@ -22,8 +25,15 @@ class AuthRepository @Inject constructor(
     private val auth: FirebaseAuth,
     private val firestore: FirebaseFirestore,
     private val sessionManager: SessionManager,
-    private val storageRepository: StorageRepository
+    private val storageRepository: StorageRepository,
+    private val quotaMonitor: FirestoreQuotaMonitor
 ) {
+    private val profileCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, UserDto>>()
+    private val profileCacheTtlMs = 5 * 60 * 1000L
+
+    fun invalidateProfileCache(uid: String? = null) {
+        if (uid.isNullOrBlank()) profileCache.clear() else profileCache.remove(uid)
+    }
     val allSessions = sessionManager.sessions
     val activeUserId = sessionManager.activeUserId
     val firebaseAuth: FirebaseAuth get() = auth
@@ -53,6 +63,7 @@ class AuthRepository @Inject constructor(
             val profile = fetchUserProfile(user.uid) ?: throw Exception("Profile not found")
             
             sessionManager.saveSession(profile)
+            syncFcmToken(user.uid)
             DeckKnobLogger.i(DeckKnobLogger.Tag.AUTH, "Stage 3: Session saved for user ${profile.username} (UID: ${user.uid})")
             Result.success(profile)
         } catch (e: Exception) {
@@ -209,9 +220,17 @@ class AuthRepository @Inject constructor(
         }
     }
 
-    suspend fun fetchUserProfile(uid: String): UserDto? {
+    suspend fun fetchUserProfile(uid: String, forceRefresh: Boolean = false): UserDto? {
+        if (uid.isBlank()) return null
+        if (!forceRefresh) {
+            val cached = profileCache[uid]
+            if (cached != null && System.currentTimeMillis() - cached.first < profileCacheTtlMs) {
+                return cached.second
+            }
+        }
         return try {
             val doc = firestore.collection("users").document(uid).get().await()
+            quotaMonitor.recordRead(1)
             if (!doc.exists()) return null
             val user = doc.toObject(UserDto::class.java)
             if (user != null) {
@@ -221,7 +240,7 @@ class AuthRepository @Inject constructor(
                 val followers = doc.getLong("followersCount")?.toInt() ?: doc.getLong("followers_count")?.toInt() ?: user.followersCount
                 val following = doc.getLong("followingCount")?.toInt() ?: doc.getLong("following_count")?.toInt() ?: user.followingCount
                 val posts = doc.getLong("postsCount")?.toInt() ?: doc.getLong("posts_count")?.toInt() ?: user.postsCount
-                user.copy(
+                val hydrated = user.copy(
                     profilePic = profilePic,
                     coverPhoto = coverPhoto,
                     name = name,
@@ -229,18 +248,64 @@ class AuthRepository @Inject constructor(
                     followingCount = following,
                     postsCount = posts
                 )
+                profileCache[uid] = System.currentTimeMillis() to hydrated
+                hydrated
             } else {
                 null
             }
         } catch (e: Exception) {
-            null
+            quotaMonitor.reportError(e)
+            profileCache[uid]?.second
+        }
+    }
+
+    suspend fun syncFcmToken(uid: String) {
+        if (uid.isBlank()) return
+        try {
+            val token = FirebaseMessaging.getInstance().token.await()
+            if (!token.isNullOrBlank()) {
+                firestore.collection("users")
+                    .document(uid)
+                    .update(
+                        mapOf(
+                            "fcmToken" to token,
+                            "fcm_token" to token,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    .await()
+                DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "FCM token synced for authenticated user")
+            }
+        } catch (e: Exception) {
+            DeckKnobLogger.w(DeckKnobLogger.Tag.PUSH, "FCM token sync failed: ${e.message}")
+        }
+    }
+
+    suspend fun detachFcmToken(uid: String) {
+        if (uid.isBlank()) return
+        try {
+            firestore.collection("users")
+                .document(uid)
+                .update(
+                    mapOf(
+                        "fcmToken" to FieldValue.delete(),
+                        "fcm_token" to FieldValue.delete(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "Detached FCM token for logged-out user")
+        } catch (e: Exception) {
+            DeckKnobLogger.w(DeckKnobLogger.Tag.PUSH, "FCM token detach failed: ${e.message}")
         }
     }
 
     suspend fun logout() {
         val activeId = sessionManager.activeUserId.first()
-        DeckKnobLogger.i(DeckKnobLogger.Tag.AUTH, "Logout requested (activeUid=$activeId)")
+        DeckKnobLogger.i(DeckKnobLogger.Tag.AUTH, "Logout requested")
+        invalidateProfileCache()
         if (activeId != null) {
+            detachFcmToken(activeId)
             sessionManager.logout(activeId)
         }
         auth.signOut()
@@ -248,7 +313,51 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun switchAccount(uid: String) {
+        val previousId = sessionManager.activeUserId.first()
+        invalidateProfileCache()
+        if (previousId != null && previousId != uid) {
+            detachFcmToken(previousId)
+        }
         sessionManager.switchAccount(uid)
+        syncFcmToken(uid)
+    }
+
+    /**
+     * Persists notification preferences exclusively to the authenticated user's own
+     * Firestore document without touching any admin or privilege fields.
+     */
+    suspend fun updateNotificationPreferences(
+        notifyPush: Boolean,
+        notifyDMs: Boolean,
+        notifyEvents: Boolean,
+        notifyActivity: Boolean
+    ): Result<UserDto> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("User not authenticated"))
+        return try {
+            val updates = mapOf(
+                "notifyPush" to notifyPush,
+                "notifyDMs" to notifyDMs,
+                "notifyEvents" to notifyEvents,
+                "notifyActivity" to notifyActivity,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            firestore.collection("users").document(uid).update(updates).await()
+            quotaMonitor.recordWrite(1)
+            val refreshed = fetchUserProfile(uid, forceRefresh = true)
+                ?: UserDto(
+                    uid = uid,
+                    notifyPush = notifyPush,
+                    notifyDMs = notifyDMs,
+                    notifyEvents = notifyEvents,
+                    notifyActivity = notifyActivity
+                )
+            sessionManager.saveSession(refreshed)
+            Result.success(refreshed)
+        } catch (e: Exception) {
+            DeckKnobLogger.w(DeckKnobLogger.Tag.FIRESTORE, "updateNotificationPreferences failed: ${e.message}")
+            Result.failure(e)
+        }
     }
 
     suspend fun updateUserProfile(

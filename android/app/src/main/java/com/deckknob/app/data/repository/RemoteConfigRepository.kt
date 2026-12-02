@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.deckknob.app.data.model.update.AnnouncementBannerConfig
 import com.deckknob.app.data.model.update.RemoteAppConfig
+import com.deckknob.app.data.model.update.WhatsNewAnnouncement
 import com.deckknob.app.util.DeckKnobLogger
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.gson.Gson
@@ -130,6 +131,30 @@ class RemoteConfigRepository @Inject constructor(
             null
         }
 
+        val whatsNewMap = snapshot.get("whatsNew") as? Map<String, Any?>
+        val whatsNew = if (whatsNewMap != null) {
+            val highlightsRaw = (whatsNewMap["highlights"] as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            val defaults = WhatsNewAnnouncement.officialDefault()
+            WhatsNewAnnouncement(
+                id = (whatsNewMap["id"] as? String)?.takeIf { it.isNotBlank() } ?: defaults.id,
+                enabled = whatsNewMap["enabled"] as? Boolean ?: true,
+                title = (whatsNewMap["title"] as? String)?.takeIf { it.isNotBlank() } ?: defaults.title,
+                subtitle = (whatsNewMap["subtitle"] as? String)?.takeIf { it.isNotBlank() } ?: defaults.subtitle,
+                intro = (whatsNewMap["intro"] as? String)?.takeIf { it.isNotBlank() } ?: defaults.intro,
+                highlights = highlightsRaw.ifEmpty { defaults.highlights },
+                importantNotice = (whatsNewMap["importantNotice"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.importantNotice,
+                footer = (whatsNewMap["footer"] as? String)?.takeIf { it.isNotBlank() } ?: defaults.footer,
+                versionLabel = (whatsNewMap["versionLabel"] as? String)?.takeIf { it.isNotBlank() }
+                    ?: defaults.versionLabel
+            )
+        } else {
+            null
+        }
+
         return RemoteAppConfig(
             minSupportedVersionCode = minVer,
             latestVersionCode = latestVer,
@@ -138,6 +163,7 @@ class RemoteConfigRepository @Inject constructor(
             featureFlags = flagsMap,
             emergencyKillSwitches = killMap,
             announcementBanner = banner,
+            whatsNew = whatsNew,
             stagedRolloutPercentage = rollout
         )
     }

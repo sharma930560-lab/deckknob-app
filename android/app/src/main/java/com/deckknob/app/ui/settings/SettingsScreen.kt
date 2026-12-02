@@ -216,6 +216,13 @@ fun SettingsScreen(
             SectionHeader("Support & Community")
 
             SettingsRow(
+                icon = Icons.Default.Campaign,
+                title = "What's New",
+                subtitle = "Latest product update & release highlights",
+                onClick = { viewModel.showWhatsNewDialog = true }
+            )
+
+            SettingsRow(
                 icon = Icons.Default.SystemUpdate,
                 title = "App Updates",
                 subtitle = "In-app updates, release notes & remote features",
@@ -290,13 +297,13 @@ fun SettingsScreen(
         if (viewModel.showNotificationsDialog) {
             NotificationPreferencesDialog(
                 push = viewModel.notifyPush,
-                onPushChange = { viewModel.notifyPush = it },
+                onPushChange = { viewModel.updateNotificationPreferences(push = it) },
                 dms = viewModel.notifyDMs,
-                onDmsChange = { viewModel.notifyDMs = it },
+                onDmsChange = { viewModel.updateNotificationPreferences(dms = it) },
                 events = viewModel.notifyEvents,
-                onEventsChange = { viewModel.notifyEvents = it },
+                onEventsChange = { viewModel.updateNotificationPreferences(events = it) },
                 activity = viewModel.notifyActivity,
-                onActivityChange = { viewModel.notifyActivity = it },
+                onActivityChange = { viewModel.updateNotificationPreferences(activity = it) },
                 onDismiss = { viewModel.showNotificationsDialog = false }
             )
         }
@@ -315,6 +322,14 @@ fun SettingsScreen(
                     viewModel.reportSubmittedSuccessfully = false
                     viewModel.reportErrorMessage = null
                 }
+            )
+        }
+
+        // What's New Announcement Dialog
+        if (viewModel.showWhatsNewDialog) {
+            com.deckknob.app.ui.components.WhatsNewAnnouncementDialog(
+                announcement = viewModel.currentWhatsNew,
+                onDismiss = { viewModel.showWhatsNewDialog = false }
             )
         }
     }
@@ -535,6 +550,50 @@ fun NotificationPreferencesDialog(
                 NotificationRow("Direct Messages", "Alerts when an artist chats with you", dms, onDmsChange)
                 NotificationRow("Event Reminders", "Alerts before saved parties and sets start", events, onEventsChange)
                 NotificationRow("Activity & Likes", "When someone likes or saves your Klyps", activity, onActivityChange)
+
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val needsSystemPermission = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        context,
+                        android.Manifest.permission.POST_NOTIFICATIONS
+                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+
+                if (needsSystemPermission) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        color = Color(0xFF27272A),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "System Notifications Disabled",
+                                color = Color(0xFFDFE104),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Enable DECKKNOB notifications in Android System Settings to receive direct messages and alerts.",
+                                color = Color(0xFFA1A1AA),
+                                fontSize = 11.sp
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    }
+                                    context.startActivity(intent)
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("OPEN SYSTEM SETTINGS", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 

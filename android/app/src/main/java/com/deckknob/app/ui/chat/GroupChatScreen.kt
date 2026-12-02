@@ -11,25 +11,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
+import com.deckknob.app.data.model.ChatDto
+import com.deckknob.app.data.model.ChatMessageDto
+import com.deckknob.app.data.model.UserDto
 import java.text.SimpleDateFormat
 import java.util.*
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GroupChatScreen(
     groupId: String,
@@ -43,13 +44,62 @@ fun GroupChatScreen(
     }
 
     val messages by viewModel.messages.collectAsState()
-    val group = viewModel.currentChat
+    val participantProfiles by viewModel.participantProfiles.collectAsState()
+
+    GroupChatContent(
+        groupId = groupId,
+        group = viewModel.currentChat,
+        messages = messages,
+        participantProfiles = participantProfiles,
+        currentUserId = viewModel.currentUserId,
+        messageInput = viewModel.messageInput,
+        onMessageInputChange = { viewModel.messageInput = it },
+        isSending = viewModel.isSending,
+        isLoading = viewModel.isLoading,
+        errorMessage = viewModel.errorMessage,
+        onSendMessage = { viewModel.sendMessage() },
+        onBack = onBack,
+        onOpenGroupDetails = onOpenGroupDetails,
+        onOpenUserProfile = onOpenUserProfile
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GroupChatContent(
+    groupId: String,
+    group: ChatDto?,
+    messages: List<ChatMessageDto>,
+    participantProfiles: Map<String, UserDto>,
+    currentUserId: String?,
+    messageInput: String,
+    onMessageInputChange: (String) -> Unit,
+    isSending: Boolean,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onSendMessage: () -> Unit,
+    onBack: () -> Unit,
+    onOpenGroupDetails: (String) -> Unit,
+    onOpenUserProfile: ((String) -> Unit)? = null
+) {
     val listState = rememberLazyListState()
 
+    val groupedMessages = remember(messages, currentUserId) {
+        buildGroupedMessages(messages, currentUserId)
+    }
+
+    val headerMemberAvatars = remember(group?.participants, participantProfiles, currentUserId) {
+        group?.participants
+            .orEmpty()
+            .filter { it != currentUserId }
+            .mapNotNull { uid -> participantProfiles[uid]?.profilePic?.trim()?.ifBlank { null } }
+            .take(2)
+    }
+
     // Auto-scroll to latest message
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(groupedMessages.size) {
+        if (groupedMessages.isNotEmpty()) {
+            listState.animateScrollToItem(groupedMessages.size - 1)
         }
     }
 
@@ -65,29 +115,12 @@ fun GroupChatScreen(
                             .fillMaxWidth()
                             .clickable { onOpenGroupDetails(groupId) }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF27272A)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (!group?.imageUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = group?.imageUrl,
-                                    contentDescription = group?.name,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Default.Groups,
-                                    contentDescription = null,
-                                    tint = Color(0xFFDFE104),
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
+                        GroupAvatarView(
+                            groupImageUrl = group?.imageUrl,
+                            memberAvatarUrls = headerMemberAvatars,
+                            contentDescription = group?.name ?: "Group Chat",
+                            size = 40.dp
+                        )
 
                         Spacer(modifier = Modifier.width(12.dp))
 
@@ -97,12 +130,14 @@ fun GroupChatScreen(
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${group?.memberCount ?: group?.participants?.size ?: 0} members",
                                 color = Color(0xFFA1A1AA),
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 1
                             )
                         }
                     }
@@ -145,7 +180,7 @@ fun GroupChatScreen(
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                if (viewModel.isLoading && messages.isEmpty()) {
+                if (isLoading && messages.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -178,83 +213,136 @@ fun GroupChatScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        items(messages, key = { it.id }) { msg ->
-                            val isMine = msg.senderId == viewModel.currentUserId
+                        items(groupedMessages, key = { it.message.id }) { item ->
+                            val msg = item.message
+                            val isMine = item.isMine
+                            val cachedProfile = participantProfiles[msg.senderId]
+                            val senderDisplayName = if (!isMine) {
+                                resolveSenderDisplayName(cachedProfile, msg.senderName)
+                            } else {
+                                ""
+                            }
+                            val senderAvatarUrl = if (!isMine) {
+                                resolveSenderAvatarUrl(cachedProfile, msg.senderAvatar)
+                            } else {
+                                null
+                            }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                if (!isMine) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                if (item.showDateHeader && !item.dateHeaderLabel.isNullOrBlank()) {
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFF27272A))
-                                            .clickable {
-                                                if (msg.senderId.isNotBlank()) {
-                                                    onOpenUserProfile?.invoke(msg.senderId)
-                                                }
-                                            },
+                                            .fillMaxWidth()
+                                            .padding(vertical = 10.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (!msg.senderAvatar.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = msg.senderAvatar,
-                                                contentDescription = msg.senderName,
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        } else {
-                                            Icon(
-                                                Icons.Default.Person,
-                                                contentDescription = null,
-                                                tint = Color.Gray,
-                                                modifier = Modifier.size(16.dp)
+                                        Surface(
+                                            color = Color(0xFF18181B),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text(
+                                                text = item.dateHeaderLabel,
+                                                color = Color(0xFFA1A1AA),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                } else if (item.isFirstInGroup) {
+                                    Spacer(modifier = Modifier.height(10.dp))
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(
-                                        topStart = 16.dp,
-                                        topEnd = 16.dp,
-                                        bottomStart = if (isMine) 16.dp else 4.dp,
-                                        bottomEnd = if (isMine) 4.dp else 16.dp
-                                    ),
-                                    color = if (isMine) Color(0xFFDFE104) else Color(0xFF27272A),
-                                    modifier = Modifier.widthIn(max = 280.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = if (isMine) Arrangement.End else Arrangement.Start,
+                                    verticalAlignment = Alignment.Top
                                 ) {
-                                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                        if (!isMine && !msg.senderName.isNullOrBlank()) {
+                                    if (!isMine) {
+                                        if (item.isFirstInGroup) {
+                                            SafeCircleAvatar(
+                                                imageUrl = senderAvatarUrl,
+                                                contentDescription = "$senderDisplayName profile picture",
+                                                size = 30.dp,
+                                                modifier = Modifier
+                                                    .padding(top = 14.dp)
+                                                    .clickable(
+                                                        enabled = msg.senderId.isNotBlank() && onOpenUserProfile != null
+                                                    ) {
+                                                        onOpenUserProfile?.invoke(msg.senderId)
+                                                    }
+                                            )
+                                        } else {
+                                            Spacer(modifier = Modifier.width(30.dp))
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
+
+                                    Column(
+                                        horizontalAlignment = if (isMine) Alignment.End else Alignment.Start
+                                    ) {
+                                        if (!isMine && item.isFirstInGroup) {
                                             Text(
-                                                text = msg.senderName,
-                                                color = Color(0xFFDFE104),
-                                                fontWeight = FontWeight.Bold,
+                                                text = senderDisplayName,
+                                                color = Color(0xFFA1A1AA),
+                                                fontWeight = FontWeight.SemiBold,
                                                 fontSize = 11.sp,
-                                                modifier = Modifier.padding(bottom = 2.dp)
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .widthIn(max = 260.dp)
+                                                    .padding(start = 4.dp, bottom = 3.dp)
+                                                    .clickable(
+                                                        enabled = msg.senderId.isNotBlank() && onOpenUserProfile != null
+                                                    ) {
+                                                        onOpenUserProfile?.invoke(msg.senderId)
+                                                    }
+                                                    .semantics {
+                                                        contentDescription = "Sender: $senderDisplayName"
+                                                    }
                                             )
                                         }
 
-                                        Text(
-                                            text = msg.text,
-                                            color = if (isMine) Color.Black else Color.White,
-                                            fontSize = 14.sp
-                                        )
-
-                                        if (msg.createdAt != null) {
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = timeFormat.format(msg.createdAt.toDate()),
-                                                color = if (isMine) Color(0x99000000) else Color(0xFF71717A),
-                                                fontSize = 10.sp,
-                                                modifier = Modifier.align(Alignment.End)
+                                        val bubbleShape = if (isMine) {
+                                            RoundedCornerShape(
+                                                topStart = 18.dp,
+                                                topEnd = if (item.isFirstInGroup) 18.dp else 6.dp,
+                                                bottomStart = 18.dp,
+                                                bottomEnd = if (item.isLastInGroup) 18.dp else 6.dp
                                             )
+                                        } else {
+                                            RoundedCornerShape(
+                                                topStart = if (item.isFirstInGroup) 18.dp else 6.dp,
+                                                topEnd = 18.dp,
+                                                bottomStart = if (item.isLastInGroup) 18.dp else 6.dp,
+                                                bottomEnd = 18.dp
+                                            )
+                                        }
+
+                                        Surface(
+                                            shape = bubbleShape,
+                                            color = if (isMine) Color(0xFFDFE104) else Color(0xFF27272A),
+                                            modifier = Modifier.widthIn(max = 280.dp)
+                                        ) {
+                                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                                Text(
+                                                    text = msg.text,
+                                                    color = if (isMine) Color.Black else Color.White,
+                                                    fontSize = 14.sp
+                                                )
+
+                                                if (msg.createdAt != null) {
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    Text(
+                                                        text = timeFormat.format(msg.createdAt.toDate()),
+                                                        color = if (isMine) Color(0x99000000) else Color(0xFF71717A),
+                                                        fontSize = 10.sp,
+                                                        modifier = Modifier.align(Alignment.End)
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -274,9 +362,9 @@ fun GroupChatScreen(
                     )
             ) {
                 Column {
-                    if (viewModel.errorMessage != null) {
+                    if (errorMessage != null) {
                         Text(
-                            text = viewModel.errorMessage.orEmpty(),
+                            text = errorMessage.orEmpty(),
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -290,8 +378,8 @@ fun GroupChatScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
-                            value = viewModel.messageInput,
-                            onValueChange = { viewModel.messageInput = it },
+                            value = messageInput,
+                            onValueChange = onMessageInputChange,
                             placeholder = {
                                 Text("Message in group...", color = Color(0xFF71717A), fontSize = 14.sp)
                             },
@@ -313,16 +401,16 @@ fun GroupChatScreen(
                         Spacer(modifier = Modifier.width(8.dp))
 
                         IconButton(
-                            onClick = { viewModel.sendMessage() },
-                            enabled = viewModel.messageInput.isNotBlank() && !viewModel.isSending,
+                            onClick = onSendMessage,
+                            enabled = messageInput.isNotBlank() && !isSending,
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (viewModel.messageInput.isNotBlank() && !viewModel.isSending) Color(0xFFDFE104) else Color(0xFF27272A)
+                                    if (messageInput.isNotBlank() && !isSending) Color(0xFFDFE104) else Color(0xFF27272A)
                                 )
                         ) {
-                            if (viewModel.isSending) {
+                            if (isSending) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     color = Color.Black,
@@ -332,7 +420,7 @@ fun GroupChatScreen(
                                 Icon(
                                     Icons.AutoMirrored.Filled.Send,
                                     contentDescription = "Send",
-                                    tint = if (viewModel.messageInput.isNotBlank()) Color.Black else Color.Gray,
+                                    tint = if (messageInput.isNotBlank()) Color.Black else Color.Gray,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }

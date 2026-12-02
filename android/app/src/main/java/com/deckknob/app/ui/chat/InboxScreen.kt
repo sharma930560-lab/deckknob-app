@@ -11,7 +11,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.GroupAdd
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -147,6 +146,11 @@ fun InboxScreen(
             ) {
                 items(chats, key = { it.id }) { chat ->
                     if (chat.isGroup) {
+                        val isUnread = chat.lastSenderId != null &&
+                            chat.lastSenderId != viewModel.currentUserId &&
+                            !chat.readBy.contains(viewModel.currentUserId)
+                        val groupPreview = formatGroupInboxPreview(chat, viewModel.currentUserId)
+
                         // Group Chat Row
                         Row(
                             modifier = Modifier
@@ -155,29 +159,12 @@ fun InboxScreen(
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF27272A)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!chat.imageUrl.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = chat.imageUrl,
-                                        contentDescription = chat.name,
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Default.Groups,
-                                        contentDescription = null,
-                                        tint = Color(0xFFDFE104),
-                                        modifier = Modifier.size(28.dp)
-                                    )
-                                }
-                            }
+                            GroupAvatarView(
+                                groupImageUrl = chat.imageUrl,
+                                memberAvatarUrls = chat.memberAvatars,
+                                contentDescription = chat.name ?: "Group Chat",
+                                size = 50.dp
+                            )
 
                             Spacer(modifier = Modifier.width(14.dp))
 
@@ -189,7 +176,8 @@ fun InboxScreen(
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Surface(
@@ -209,21 +197,34 @@ fun InboxScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
 
                                 Text(
-                                    text = chat.lastMessage ?: "Group created",
-                                    color = if (chat.lastSenderId != viewModel.currentUserId && !chat.readBy.contains(viewModel.currentUserId)) Color.White else Color.Gray,
-                                    fontWeight = if (chat.lastSenderId != viewModel.currentUserId && !chat.readBy.contains(viewModel.currentUserId)) FontWeight.SemiBold else FontWeight.Normal,
+                                    text = groupPreview,
+                                    color = if (isUnread) Color.White else Color.Gray,
+                                    fontWeight = if (isUnread) FontWeight.SemiBold else FontWeight.Normal,
                                     fontSize = 13.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
 
-                            if (chat.lastMessageAt != null) {
-                                Text(
-                                    text = dateFormat.format(chat.lastMessageAt.toDate()),
-                                    color = Color(0xFF71717A),
-                                    fontSize = 11.sp
-                                )
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Column(horizontalAlignment = Alignment.End) {
+                                if (chat.lastMessageAt != null) {
+                                    Text(
+                                        text = dateFormat.format(chat.lastMessageAt.toDate()),
+                                        color = if (isUnread) Color(0xFFDFE104) else Color(0xFF71717A),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                                if (isUnread) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFDFE104))
+                                    )
+                                }
                             }
                         }
                     } else {

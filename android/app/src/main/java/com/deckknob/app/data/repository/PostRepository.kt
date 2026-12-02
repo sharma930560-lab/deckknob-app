@@ -2,12 +2,19 @@ package com.deckknob.app.data.repository
 
 import android.net.Uri
 import com.deckknob.app.data.model.PostDto
+import com.deckknob.app.data.remote.FirestoreQuotaMonitor
 import com.deckknob.app.util.DeckKnobLogger
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,48 +23,96 @@ import javax.inject.Singleton
 class PostRepository @Inject constructor(
     private val firestore: FirebaseFirestore,
     private val auth: FirebaseAuth,
-    private val storageRepository: StorageRepository
+    private val storageRepository: StorageRepository,
+    private val quotaMonitor: FirestoreQuotaMonitor
 ) {
+    private val _postLikeState = MutableStateFlow<Map<String, Pair<Boolean, Int>>>(emptyMap())
+    val postLikeState: StateFlow<Map<String, Pair<Boolean, Int>>> = _postLikeState.asStateFlow()
+
+    fun publishLikeState(postId: String, isLiked: Boolean, likesCount: Int) {
+        if (postId.isBlank()) return
+        _postLikeState.update { it + (postId to (isLiked to likesCount.coerceAtLeast(0))) }
+    }
+
+    fun clearUserSessionState() {
+        _postLikeState.value = emptyMap()
+    }
+
+    private suspend fun enrichPostsUserState(posts: List<PostDto>) {
+        val currentUid = auth.currentUser?.uid ?: return
+        val postIds = posts.map { it.id }.filter { it.isNotEmpty() }.distinct()
+        if (postIds.isEmpty()) return
+
+        val likedPostIds = mutableSetOf<String>()
+        val savedPostIds = mutableSetOf<String>()
+
+        // Batch-fetch likes & bookmarks in chunks of 10 using FieldPath.documentId()
+        // instead of N*2 sequential single-document reads.
+        for (chunk in postIds.chunked(10)) {
+            val docIds = chunk.map { "${it}_$currentUid" }
+            try {
+                val likeSnap = firestore.collection("likes")
+                    .whereIn(FieldPath.documentId(), docIds)
+                    .get()
+                    .await()
+                quotaMonitor.recordRead(likeSnap.size().coerceAtLeast(1))
+                likeSnap.documents.forEach { d ->
+                    likedPostIds.add(d.id.removeSuffix("_$currentUid"))
+                }
+            } catch (e: Exception) {
+                quotaMonitor.reportError(e)
+            }
+            try {
+                val saveSnap = firestore.collection("savedPosts")
+                    .whereIn(FieldPath.documentId(), docIds)
+                    .get()
+                    .await()
+                quotaMonitor.recordRead(saveSnap.size().coerceAtLeast(1))
+                saveSnap.documents.forEach { d ->
+                    savedPostIds.add(d.id.removeSuffix("_$currentUid"))
+                }
+            } catch (e: Exception) {
+                quotaMonitor.reportError(e)
+            }
+        }
+
+        for (post in posts) {
+            if (post.id.isNotEmpty()) {
+                post.isLiked = likedPostIds.contains(post.id)
+                post.isBookmarked = savedPostIds.contains(post.id)
+            }
+        }
+    }
+
     suspend fun getFeedPosts(limit: Long = 20): Result<List<PostDto>> {
+        return getFeedPostsPage(limit = limit, startAfter = null).map { it.first }
+    }
+
+    suspend fun getFeedPostsPage(
+        limit: Long = 20,
+        startAfter: DocumentSnapshot? = null
+    ): Result<Pair<List<PostDto>, DocumentSnapshot?>> {
         return try {
-            val snapshot = firestore.collection("posts")
+            var query = firestore.collection("posts")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .limit(limit)
-                .get()
-                .await()
-            val posts = snapshot.toObjects(PostDto::class.java)
-
-            // Inject active user's like and bookmark state
-            val currentUid = auth.currentUser?.uid
-            if (currentUid != null) {
-                for (post in posts) {
-                    if (post.id.isNotEmpty()) {
-                        try {
-                            val likeSnap = firestore.collection("likes")
-                                .document("${post.id}_${currentUid}")
-                                .get()
-                                .await()
-                            post.isLiked = likeSnap.exists()
-                        } catch (_: Exception) {
-                            // Non-fatal fallback for network delays
-                        }
-
-                        try {
-                            val saveSnap = firestore.collection("savedPosts")
-                                .document("${post.id}_${currentUid}")
-                                .get()
-                                .await()
-                            post.isBookmarked = saveSnap.exists()
-                        } catch (_: Exception) {
-                            // Non-fatal fallback
-                        }
-                    }
+            if (startAfter != null) {
+                query = query.startAfter(startAfter)
+            }
+            val snapshot = query.get().await()
+            quotaMonitor.recordRead(snapshot.size().coerceAtLeast(1))
+            val posts = snapshot.documents.mapNotNull { doc ->
+                doc.toObject(PostDto::class.java)?.let { dto ->
+                    if (dto.id.isBlank()) dto.copy(id = doc.id) else dto
                 }
             }
-            DeckKnobLogger.d(DeckKnobLogger.Tag.FIRESTORE, "getFeedPosts fetched ${posts.size} posts")
-            Result.success(posts)
+            enrichPostsUserState(posts)
+            val lastDoc = snapshot.documents.lastOrNull()
+            DeckKnobLogger.d(DeckKnobLogger.Tag.FIRESTORE, "getFeedPostsPage fetched ${posts.size} posts")
+            Result.success(posts to lastDoc)
         } catch (e: Exception) {
-            DeckKnobLogger.w(DeckKnobLogger.Tag.FIRESTORE, "getFeedPosts query failed: ${e.message}", e)
+            quotaMonitor.reportError(e)
+            DeckKnobLogger.w(DeckKnobLogger.Tag.FIRESTORE, "getFeedPostsPage query failed: ${e.message}", e)
             Result.failure(e)
         }
     }
@@ -190,6 +245,22 @@ class PostRepository @Inject constructor(
         }
     }
 
+    suspend fun getPostById(postId: String): Result<PostDto> {
+        if (postId.isBlank()) return Result.failure(IllegalArgumentException("Invalid post ID"))
+        return try {
+            val doc = firestore.collection("posts").document(postId).get().await()
+            if (!doc.exists()) {
+                return Result.failure(NoSuchElementException("This post is no longer available."))
+            }
+            val post = doc.toObject(PostDto::class.java)?.copy(id = doc.id)
+                ?: return Result.failure(IllegalStateException("Unable to load post."))
+            enrichPostsUserState(listOf(post))
+            Result.success(post)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun getUserPosts(uid: String): Result<List<PostDto>> {
         return try {
             val snapshot = firestore.collection("posts")
@@ -197,6 +268,7 @@ class PostRepository @Inject constructor(
                 .get()
                 .await()
             val posts = snapshot.toObjects(PostDto::class.java)
+            enrichPostsUserState(posts)
             Result.success(posts)
         } catch (e: Exception) {
             Result.failure(e)

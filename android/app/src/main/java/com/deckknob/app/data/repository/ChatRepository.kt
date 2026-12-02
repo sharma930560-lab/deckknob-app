@@ -9,11 +9,18 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -25,6 +32,10 @@ class ChatRepository @Inject constructor(
 ) {
     val currentUserId: String?
         get() = auth.currentUser?.uid
+
+    private val userProfileCache = ConcurrentHashMap<String, UserDto>()
+    private val _profileCacheFlow = MutableStateFlow<Map<String, UserDto>>(emptyMap())
+    val profileCache: StateFlow<Map<String, UserDto>> = _profileCacheFlow.asStateFlow()
 
     fun getChatId(uid1: String, uid2: String): String {
         require(uid1.isNotBlank() && uid2.isNotBlank()) { "User IDs must not be blank" }
@@ -479,6 +490,60 @@ class ChatRepository @Inject constructor(
     }
 
     suspend fun getOtherUser(targetUid: String): UserDto? {
-        return authRepository.fetchUserProfile(targetUid)
+        if (targetUid.isBlank()) return null
+        userProfileCache[targetUid]?.let { return it }
+        val profile = authRepository.fetchUserProfile(targetUid)
+        if (profile != null) {
+            userProfileCache[targetUid] = profile
+            _profileCacheFlow.value = userProfileCache.toMap()
+        }
+        return profile
+    }
+
+    /**
+     * Batch-resolves missing participant or sender profiles concurrently,
+     * reusing the in-memory cache so we never issue one Firestore request per message.
+     */
+    suspend fun resolveParticipantProfiles(uids: Collection<String>): Map<String, UserDto> {
+        val missingUids = uids
+            .filter { it.isNotBlank() && !userProfileCache.containsKey(it) }
+            .distinct()
+
+        if (missingUids.isNotEmpty()) {
+            coroutineScope {
+                missingUids.map { uid ->
+                    async {
+                        val profile = authRepository.fetchUserProfile(uid)
+                        if (profile != null) {
+                            userProfileCache[uid] = profile
+                        }
+                    }
+                }.awaitAll()
+            }
+            _profileCacheFlow.value = userProfileCache.toMap()
+        }
+        return userProfileCache.toMap()
+    }
+
+    /**
+     * Marks a chat as read by adding the current user's UID to the chat's readBy array.
+     * Matches Firestore rules for both direct and group chats.
+     */
+    suspend fun markChatAsRead(chatId: String): Result<Unit> {
+        val myUid = currentUserId ?: return Result.failure(IllegalStateException("User not authenticated"))
+        if (chatId.isBlank()) return Result.failure(IllegalArgumentException("Chat ID cannot be blank"))
+
+        return try {
+            firestore.collection("chats").document(chatId).update(
+                mapOf(
+                    "readBy" to FieldValue.arrayUnion(myUid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            DeckKnobLogger.w(DeckKnobLogger.Tag.FIRESTORE, "markChatAsRead failed for $chatId: ${e.message}")
+            Result.failure(e)
+        }
     }
 }

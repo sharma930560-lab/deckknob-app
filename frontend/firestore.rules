@@ -23,7 +23,9 @@ service cloud.firestore {
     // Non-owners can ONLY update follower count when following/unfollowing.
     match /users/{uid} {
       allow read: if true;
-      allow create: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        !('isAdmin' in request.resource.data && request.resource.data.isAdmin == true) &&
+        !('isVerified' in request.resource.data && request.resource.data.isVerified == true);
       allow update: if isOwner(uid) && (
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isVerified'])
       ) || (
@@ -430,6 +432,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── Global In-App Announcements ───────────────────────
+    // Public read permits all clients to read official announcements.
+    // Writes are strictly restricted to verified administrators.
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow create, update: if isLeadAdmin() &&
+        request.resource.data.keys().hasOnly([
+          'id', 'enabled', 'title', 'subtitle', 'intro',
+          'highlights', 'importantNotice', 'footer', 'versionLabel', 'updatedAt'
+        ]) &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.title.size() <= 140;
+      allow delete: if isLeadAdmin();
+    }
+
     // ── DJ Calendars (Personal Calendar with Follow-Only Privacy) ───
     function isFollowerOf(djUid) {
       return isAuthenticated() && exists(/databases/$(database)/documents/followers/$(djUid)/userFollowers/$(request.auth.uid));
@@ -480,6 +498,92 @@ service cloud.firestore {
           )
         );
       }
+    }
+
+    // ── DJ Course Admission Enquiries & Lead Management ───────
+    function isLeadAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true)
+      );
+    }
+
+    match /admission_enquiries/{leadId} {
+      // READ: strictly restricted to verified administrators (never public)
+      allow read: if isLeadAdmin();
+
+      // CREATE: prospective students can submit an enquiry with strict field constraints
+      allow create: if 
+        // 1. Strict allowed field whitelist (no unexpected/injected fields)
+        request.resource.data.keys().hasOnly([
+          'fullName', 'whatsappNumber', 'whatsappNumberRaw', 'email',
+          'preferredContactMethod', 'enquiryMessage', 'courseName',
+          'courseDuration', 'coursePrice', 'enquiryStatus',
+          'consentAccepted', 'consentTimestamp', 'createdAt', 'updatedAt',
+          'createdAtClient', 'updatedAtClient'
+        ]) &&
+        // 2. Mandatory required fields
+        request.resource.data.keys().hasAll([
+          'fullName', 'whatsappNumber', 'whatsappNumberRaw',
+          'courseName', 'courseDuration', 'coursePrice',
+          'enquiryStatus', 'consentAccepted', 'consentTimestamp'
+        ]) &&
+        // 3. String length & type constraints
+        request.resource.data.fullName is string &&
+        request.resource.data.fullName.size() >= 2 &&
+        request.resource.data.fullName.size() <= 100 &&
+        // 4. Canonical Indian mobile number format validation
+        request.resource.data.whatsappNumber is string &&
+        request.resource.data.whatsappNumber.matches('^\\+91 [6-9][0-9]{4} [0-9]{5}$') &&
+        request.resource.data.whatsappNumberRaw is string &&
+        request.resource.data.whatsappNumberRaw.matches('^91[6-9][0-9]{9}$') &&
+        // 5. Course identity and price locks
+        request.resource.data.courseName == 'DJ Training Course' &&
+        request.resource.data.courseDuration == '5 Months' &&
+        request.resource.data.coursePrice == '₹1,00,000' &&
+        // 6. Initial status must be NEW
+        request.resource.data.enquiryStatus == 'NEW' &&
+        // 7. Explicit consent is mandatory
+        request.resource.data.consentAccepted == true &&
+        // 8. Optional fields validation
+        (!('email' in request.resource.data) || request.resource.data.email == '' || (request.resource.data.email is string && request.resource.data.email.size() <= 100 && request.resource.data.email.matches('^[^@]+@[^@]+\\.[^@]+$'))) &&
+        (!('preferredContactMethod' in request.resource.data) || request.resource.data.preferredContactMethod in ['WhatsApp', 'Phone']) &&
+        (!('enquiryMessage' in request.resource.data) || (request.resource.data.enquiryMessage is string && request.resource.data.enquiryMessage.size() <= 500)) &&
+        // 9. Forbid student from supplying administrative fields
+        !('internalNotes' in request.resource.data) &&
+        !('assignedAdmin' in request.resource.data) &&
+        !('followUpDate' in request.resource.data);
+
+      // UPDATE: strictly restricted to verified administrators
+      allow update: if isLeadAdmin() &&
+        // 1. Immutable fields cannot be modified
+        request.resource.data.fullName == resource.data.fullName &&
+        request.resource.data.whatsappNumber == resource.data.whatsappNumber &&
+        request.resource.data.whatsappNumberRaw == resource.data.whatsappNumberRaw &&
+        request.resource.data.courseName == resource.data.courseName &&
+        request.resource.data.courseDuration == resource.data.courseDuration &&
+        request.resource.data.coursePrice == resource.data.coursePrice &&
+        request.resource.data.consentAccepted == resource.data.consentAccepted &&
+        // 2. Only explicitly allowed admin fields can be changed
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'enquiryStatus', 'internalNotes', 'followUpDate', 'assignedAdmin', 'updatedAt', 'updatedAtClient'
+        ]) &&
+        // 3. Status must be one of the defined lifecycle stages
+        request.resource.data.enquiryStatus in [
+          'NEW', 'CONTACTED', 'FOLLOW_UP_REQUIRED', 'INTERESTED', 'ADMISSION_CONFIRMED', 'NOT_INTERESTED', 'CLOSED'
+        ] &&
+        // 4. Notes and follow-up date validation
+        (!('internalNotes' in request.resource.data) || (request.resource.data.internalNotes is string && request.resource.data.internalNotes.size() <= 2000)) &&
+        (!('followUpDate' in request.resource.data) || request.resource.data.followUpDate == null || (request.resource.data.followUpDate is string && request.resource.data.followUpDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')));
+
+      // DELETE: strictly restricted to verified administrators
+      allow delete: if isLeadAdmin();
+    }
+
+    // ── FCM Deduplication (Server/Admin SDK only) ──────────
+    match /_fcm_dedup/{docId} {
+      allow read, write: if false;
     }
   }
 }

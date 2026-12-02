@@ -3,6 +3,9 @@
     "rules": "frontend/firestore.rules",
     "indexes": "frontend/firestore.indexes.json"
   },
+  "functions": {
+    "source": "functions"
+  },
   "storage": {
     "rules": "frontend/storage.rules"
   },

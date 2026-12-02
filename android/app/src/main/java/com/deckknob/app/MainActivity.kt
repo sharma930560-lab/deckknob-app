@@ -1,6 +1,7 @@
 package com.deckknob.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -13,18 +14,30 @@ import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSiz
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
+import com.deckknob.app.notifications.ActiveScreenTracker
+import com.deckknob.app.notifications.NotificationDeepLinkHolder
+import com.deckknob.app.notifications.NotificationRouter
 import com.deckknob.app.ui.navigation.AppNavigation
 import com.deckknob.app.ui.theme.DeckKnobTheme
 import com.deckknob.app.util.DeckKnobLogger
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var deepLinkHolder: NotificationDeepLinkHolder
+
+    @Inject
+    lateinit var activeScreenTracker: ActiveScreenTracker
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         DeckKnobLogger.d(DeckKnobLogger.Tag.LIFECYCLE, "MainActivity onCreate called (hasSavedInstanceState=${savedInstanceState != null})")
+        handleNotificationIntent(intent)
 
         // Sync FCM token to Firestore on activity startup for notification reliability
         com.google.firebase.messaging.FirebaseMessaging.getInstance().token
@@ -43,7 +56,7 @@ class MainActivity : ComponentActivity() {
                                     "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                                 )
                             )
-                        DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "FCM token synced on startup for UID: $uid")
+                        DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "FCM token synced on startup")
                     }
                 }
             }
@@ -59,13 +72,20 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(Unit) {
-                    if (ContextCompat.checkSelfPermission(
-                            this@MainActivity,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "Requesting POST_NOTIFICATIONS permission")
-                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    val granted = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        val prefs = getSharedPreferences("deckknob_prefs", MODE_PRIVATE)
+                        val alreadyPrompted = prefs.getBoolean("notif_permission_prompted", false)
+                        if (!alreadyPrompted) {
+                            prefs.edit().putBoolean("notif_permission_prompted", true).apply()
+                            DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "Requesting POST_NOTIFICATIONS permission")
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "POST_NOTIFICATIONS denied previously; skipping repeated prompt")
+                        }
                     } else {
                         DeckKnobLogger.d(DeckKnobLogger.Tag.PUSH, "POST_NOTIFICATIONS permission already granted")
                     }
@@ -78,6 +98,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleNotificationIntent(intent)
+    }
+
+    private fun handleNotificationIntent(intent: Intent?) {
+        val payload = NotificationRouter.fromIntent(intent) ?: return
+        DeckKnobLogger.i(DeckKnobLogger.Tag.PUSH, "Notification tap received: type=${payload.type.wireValue}")
+        deepLinkHolder.enqueue(payload)
+    }
+
     override fun onStart() {
         super.onStart()
         DeckKnobLogger.d(DeckKnobLogger.Tag.LIFECYCLE, "MainActivity onStart")
@@ -85,10 +117,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        activeScreenTracker.isAppInForeground = true
         DeckKnobLogger.d(DeckKnobLogger.Tag.LIFECYCLE, "MainActivity onResume")
     }
 
     override fun onPause() {
+        activeScreenTracker.isAppInForeground = false
         super.onPause()
         DeckKnobLogger.d(DeckKnobLogger.Tag.LIFECYCLE, "MainActivity onPause")
     }
