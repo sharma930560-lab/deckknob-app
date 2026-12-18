@@ -1,7 +1,20 @@
 from django.contrib import admin
+from django.db import connections
+from django.http import JsonResponse
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+
+
+def health_check(_request):
+    """Lightweight health-check endpoint for hosting probes and connectivity checks."""
+    try:
+        with connections['default'].cursor() as cursor:
+            cursor.execute('SELECT 1')
+            cursor.fetchone()
+        return JsonResponse({'status': 'ok', 'database': 'ok'})
+    except Exception:
+        return JsonResponse({'status': 'error', 'database': 'unavailable'}, status=503)
 from users.instagram_oauth import (
     InstagramConnectView,
     InstagramCallbackView,
@@ -11,6 +24,7 @@ from users.instagram_oauth import (
 )
 
 urlpatterns = [
+    path('api/health/', health_check, name='health_check'),
     path('admin/', admin.site.urls),
     path('api/', include('users.urls')),
     path('api/', include('social_links.urls')),

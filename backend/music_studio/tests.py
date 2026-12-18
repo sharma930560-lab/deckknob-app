@@ -79,7 +79,8 @@ class MusicStudioEndToEndTests(TransactionTestCase):
         self.override.enable()
 
     def tearDown(self):
-        connections.close_all()
+        from .worker import drain_workers_and_close_connections
+        drain_workers_and_close_connections(timeout_sec=15.0)
         self.override.disable()
         self.temp_media.cleanup()
 
@@ -132,7 +133,7 @@ class MusicStudioEndToEndTests(TransactionTestCase):
         self.assertTrue(dup_resp.json().get('deduplicated'))
 
         analyzed = self._poll_job(job_id)
-        self.assertEqual(analyzed['status'], 'completed')
+        self.assertEqual(analyzed['status'], 'completed', f"Job failed: {analyzed}")
         self.assertGreater(analyzed['duration_sec'], 3.5)
         self.assertEqual(len(analyzed['waveform_peaks']), 80)
         self.assertTrue(bool(analyzed['detected_key']))
@@ -162,6 +163,7 @@ class MusicStudioEndToEndTests(TransactionTestCase):
             )
             self.assertEqual(stream_resp.status_code, 206)
             body = b''.join(stream_resp.streaming_content)
+            stream_resp.close()
             self.assertEqual(len(body), 512)
 
         # Ownership isolation: User B cannot access User A's job or audio
