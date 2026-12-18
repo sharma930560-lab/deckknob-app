@@ -71,6 +71,12 @@ class UserDetailView(generics.RetrieveUpdateAPIView):
     permission_classes = (permissions.IsAuthenticatedOrReadOnly,)
     lookup_field = 'username'
 
+    def perform_update(self, serializer):
+        if self.get_object() != self.request.user:
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied('You do not have permission to edit another user profile.')
+        serializer.save()
+
 class FollowToggleView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 

@@ -1,6 +1,9 @@
 package com.deckknob.app.data.repository
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.deckknob.app.util.DeckKnobLogger
@@ -10,14 +13,22 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,6 +38,17 @@ data class MediaFileInfo(
     val sizeBytes: Long,
     val mimeType: String,
     val extension: String
+)
+
+data class MediaUploadResult(
+    val mediaUrl: String,
+    val thumbnailUrl: String = "",
+    val storagePath: String = "",
+    val mimeType: String = "",
+    val fileSizeBytes: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0L
 )
 
 @Singleton
@@ -251,7 +273,7 @@ class StorageRepository @Inject constructor(
                 throw IllegalArgumentException("Audio file size (${sizeMb}MB) exceeds 25MB limit.")
             }
 
-            val filename = "${filePrefix}_${System.currentTimeMillis()}.${fileInfo.extension}"
+            val filename = "${filePrefix}_${UUID.randomUUID()}.${fileInfo.extension}"
             val fullPath = "$pathFolder/$filename"
             val storageRef = storage.reference.child(fullPath)
 
@@ -279,7 +301,7 @@ class StorageRepository @Inject constructor(
                 DeckKnobLogger.w(DeckKnobLogger.Tag.MEDIA, "Firebase Storage upload failed (${firebaseErr.message}), falling back to media storage...")
                 try {
                     val cloudinaryUrl = uploadToCloudinary(uri, pathFolder, fileInfo)
-                    DeckKnobLogger.i(DeckKnobLogger.Tag.MEDIA, "Storage upload completed via Cloudinary fallback: $cloudinaryUrl (mime=${fileInfo.mimeType})")
+                    DeckKnobLogger.i(DeckKnobLogger.Tag.MEDIA, "Storage upload completed via Cloudinary fallback (mime=${fileInfo.mimeType})")
                     Result.success(cloudinaryUrl)
                 } catch (fallbackErr: Exception) {
                     DeckKnobLogger.e(DeckKnobLogger.Tag.MEDIA, "All storage upload attempts failed", fallbackErr)
@@ -289,6 +311,186 @@ class StorageRepository @Inject constructor(
         } catch (e: Exception) {
             DeckKnobLogger.w(DeckKnobLogger.Tag.MEDIA, "Storage upload failed for $pathFolder/$filePrefix: ${e.message}", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Streaming RequestBody that reports upload percentage without buffering large videos in RAM.
+     */
+    private class StreamingProgressRequestBody(
+        private val context: Context,
+        private val uri: Uri,
+        private val contentType: MediaType?,
+        private val totalBytes: Long,
+        private val onProgress: (Int) -> Unit
+    ) : RequestBody() {
+        override fun contentType(): MediaType? = contentType
+        override fun contentLength(): Long = if (totalBytes > 0L) totalBytes else -1L
+
+        override fun writeTo(sink: BufferedSink) {
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Cannot open stream for $uri")
+            stream.source().use { source ->
+                var uploaded = 0L
+                val buffer = okio.Buffer()
+                var readCount: Long
+                while (source.read(buffer, 8192L).also { readCount = it } != -1L) {
+                    sink.write(buffer, readCount)
+                    uploaded += readCount
+                    if (totalBytes > 0L) {
+                        val pct = ((uploaded * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                        onProgress(pct)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Uploads an image or video for group chat with size/format validation,
+     * thumbnail generation, streaming progress callbacks, and cancellation support.
+     */
+    suspend fun uploadGroupMediaWithProgress(
+        uri: Uri,
+        groupId: String,
+        isVideo: Boolean,
+        onProgress: (Int) -> Unit = {},
+        onCallCreated: (Call) -> Unit = {}
+    ): Result<MediaUploadResult> = withContext(Dispatchers.IO) {
+        var tempThumbFile: File? = null
+        try {
+            val fileInfo = getMediaFileInfo(uri, isAudioHint = false)
+            val mimeLower = fileInfo.mimeType.lowercase()
+
+            if (isVideo) {
+                if (!mimeLower.startsWith("video/")) {
+                    throw IllegalArgumentException("Unsupported video format: ${fileInfo.mimeType}")
+                }
+                if (fileInfo.sizeBytes > MAX_VIDEO_SIZE_BYTES) {
+                    val mb = String.format(java.util.Locale.US, "%.1f", fileInfo.sizeBytes / (1024.0 * 1024.0))
+                    throw IllegalArgumentException("Video size (${mb}MB) exceeds 100MB limit.")
+                }
+            } else {
+                if (!mimeLower.startsWith("image/")) {
+                    throw IllegalArgumentException("Unsupported image format: ${fileInfo.mimeType}")
+                }
+                if (fileInfo.sizeBytes > MAX_IMAGE_SIZE_BYTES) {
+                    val mb = String.format(java.util.Locale.US, "%.1f", fileInfo.sizeBytes / (1024.0 * 1024.0))
+                    throw IllegalArgumentException("Image size (${mb}MB) exceeds 15MB limit.")
+                }
+            }
+
+            var width = 0
+            var height = 0
+            var durationMs = 0L
+            var thumbnailUrl = ""
+
+            if (isVideo) {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, uri)
+                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    if (frame != null) {
+                        tempThumbFile = File.createTempFile("grp_thumb_", ".jpg", context.cacheDir)
+                        FileOutputStream(tempThumbFile).use { out ->
+                            frame.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                        }
+                        frame.recycle()
+                    }
+                } catch (e: Exception) {
+                    DeckKnobLogger.w(DeckKnobLogger.Tag.MEDIA, "Video metadata extraction partial failure: ${e.message}")
+                } finally {
+                    runCatching { retriever.release() }
+                }
+
+                if (tempThumbFile != null && tempThumbFile.exists()) {
+                    val thumbUpload = uploadFile(
+                        uri = Uri.fromFile(tempThumbFile),
+                        pathFolder = "group_media/$groupId/thumbs",
+                        filePrefix = "thumb"
+                    )
+                    thumbnailUrl = thumbUpload.getOrDefault("")
+                }
+            } else {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, opts)
+                    }
+                    width = opts.outWidth.coerceAtLeast(0)
+                    height = opts.outHeight.coerceAtLeast(0)
+                }
+            }
+
+            onProgress(5)
+            val pathFolder = "group_media/$groupId"
+            val filePrefix = if (isVideo) "vid" else "img"
+            val filename = "${filePrefix}_${UUID.randomUUID()}.${fileInfo.extension}"
+            val fullPath = "$pathFolder/$filename"
+            val storageRef = storage.reference.child(fullPath)
+
+            val metadata = StorageMetadata.Builder()
+                .setContentType(fileInfo.mimeType)
+                .setCustomMetadata("originalName", fileInfo.displayName)
+                .build()
+
+            val mediaUrl = try {
+                val stream = context.contentResolver.openInputStream(uri)
+                    ?: throw IllegalArgumentException("Cannot open stream for $uri")
+                stream.use { input ->
+                    storageRef.putStream(input, metadata).await()
+                }
+                onProgress(100)
+                storageRef.downloadUrl.await().toString()
+            } catch (_: Exception) {
+                val endpoint = "https://api.cloudinary.com/v1_1/$CLOUDINARY_CLOUD_NAME/auto/upload"
+                val mediaType = fileInfo.mimeType.toMediaTypeOrNull() ?: "application/octet-stream".toMediaTypeOrNull()
+                val progressBody = StreamingProgressRequestBody(
+                    context = context,
+                    uri = uri,
+                    contentType = mediaType,
+                    totalBytes = fileInfo.sizeBytes,
+                    onProgress = { pct -> onProgress(pct.coerceIn(5, 95)) }
+                )
+                val requestBody = MultipartBody.Builder()
+                    .setType(MultipartBody.FORM)
+                    .addFormDataPart("upload_preset", CLOUDINARY_UPLOAD_PRESET)
+                    .addFormDataPart("folder", "deckknob/$pathFolder")
+                    .addFormDataPart("file", fileInfo.displayName.ifBlank { filename }, progressBody)
+                    .build()
+                val request = Request.Builder().url(endpoint).post(requestBody).build()
+                val call = httpClient.newCall(request)
+                onCallCreated(call)
+                val response = call.execute()
+                val body = response.body?.string() ?: ""
+                if (!response.isSuccessful) {
+                    throw IOException("Media upload failed (HTTP ${response.code})")
+                }
+                val json = JSONObject(body)
+                onProgress(100)
+                json.getString("secure_url")
+            }
+
+            Result.success(
+                MediaUploadResult(
+                    mediaUrl = mediaUrl,
+                    thumbnailUrl = if (thumbnailUrl.isNotBlank()) thumbnailUrl else if (!isVideo) mediaUrl else "",
+                    storagePath = fullPath,
+                    mimeType = fileInfo.mimeType,
+                    fileSizeBytes = fileInfo.sizeBytes,
+                    width = width,
+                    height = height,
+                    durationMs = durationMs
+                )
+            )
+        } catch (e: Exception) {
+            DeckKnobLogger.w(DeckKnobLogger.Tag.MEDIA, "uploadGroupMediaWithProgress failed: ${e.message}", e)
+            Result.failure(e)
+        } finally {
+            runCatching { tempThumbFile?.delete() }
         }
     }
 }

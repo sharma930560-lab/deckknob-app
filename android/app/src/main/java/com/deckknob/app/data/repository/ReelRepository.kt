@@ -91,9 +91,37 @@ class ReelRepository @Inject constructor(
             )
             likeRef.set(likeData, SetOptions.merge()).await()
 
-            firestore.collection("reels").document(reelId)
-                .update("likes_count", FieldValue.increment(1))
-                .await()
+            val reelRef = firestore.collection("reels").document(reelId)
+            reelRef.update("likes_count", FieldValue.increment(1)).await()
+
+            try {
+                val reelSnap = reelRef.get().await()
+                val reelAuthorId = reelSnap.getString("authorId").orEmpty()
+                if (reelAuthorId.isNotBlank() && reelAuthorId != currentUid) {
+                    val userDoc = firestore.collection("users").document(currentUid).get().await()
+                    val username = userDoc.getString("username") ?: auth.currentUser?.displayName ?: "selector"
+                    val avatar = userDoc.getString("profile_pic") ?: ""
+                    val notifRef = firestore.collection("notifications").document()
+                    notifRef.set(
+                        mapOf(
+                            "id" to notifRef.id,
+                            "targetUid" to reelAuthorId,
+                            "recipientId" to reelAuthorId,
+                            "senderId" to currentUid,
+                            "fromUid" to currentUid,
+                            "fromUsername" to username,
+                            "fromAvatar" to avatar,
+                            "type" to "like",
+                            "referenceId" to reelId,
+                            "message" to "@$username fired up your Klyp.",
+                            "read" to false,
+                            "timestamp" to FieldValue.serverTimestamp(),
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+            }
 
             Result.success(Unit)
         } catch (e: Exception) {
@@ -160,41 +188,82 @@ class ReelRepository @Inject constructor(
         }
     }
 
-    suspend fun addComment(reelId: String, text: String): Result<ReelCommentDto> {
+    suspend fun addComment(reelId: String, text: String, gifUri: Uri? = null): Result<ReelCommentDto> {
         return try {
             val user = auth.currentUser ?: throw Exception("User not authenticated")
             val uid = user.uid
-            if (reelId.isEmpty() || text.trim().isEmpty()) throw Exception("Empty comment text")
+            val trimmedText = text.trim()
+            if (reelId.isEmpty() || (trimmedText.isEmpty() && gifUri == null)) {
+                throw Exception("Empty comment")
+            }
 
             val userDoc = firestore.collection("users").document(uid).get().await()
             val username = userDoc.getString("username") ?: user.displayName ?: "selector"
             val avatar = userDoc.getString("profile_pic") ?: ""
+
+            val uploadedGifUrl = if (gifUri != null) {
+                storageRepository.uploadFile(gifUri, "comments/$uid", "gif").getOrThrow()
+            } else {
+                ""
+            }
 
             val commentDocRef = firestore.collection("reels")
                 .document(reelId)
                 .collection("comments")
                 .document()
 
-            val commentData = hashMapOf(
+            val commentData = hashMapOf<String, Any>(
                 "authorId" to uid,
                 "authorUsername" to username,
                 "authorAvatar" to avatar,
-                "text" to text.trim(),
+                "text" to trimmedText,
+                "gifUrl" to uploadedGifUrl,
                 "createdAt" to FieldValue.serverTimestamp()
             )
 
             commentDocRef.set(commentData).await()
 
-            firestore.collection("reels").document(reelId)
-                .update("comments_count", FieldValue.increment(1))
-                .await()
+            val reelRef = firestore.collection("reels").document(reelId)
+            reelRef.update("comments_count", FieldValue.increment(1)).await()
+
+            try {
+                val reelSnap = reelRef.get().await()
+                val reelAuthorId = reelSnap.getString("authorId").orEmpty()
+                if (reelAuthorId.isNotBlank() && reelAuthorId != uid) {
+                    val preview = when {
+                        uploadedGifUrl.isNotBlank() && trimmedText.isBlank() -> "sent a GIF on your Klyp"
+                        trimmedText.isNotBlank() -> "commented on your Klyp: ${trimmedText.take(60)}"
+                        else -> "commented on your Klyp"
+                    }
+                    val notifRef = firestore.collection("notifications").document()
+                    notifRef.set(
+                        mapOf(
+                            "id" to notifRef.id,
+                            "targetUid" to reelAuthorId,
+                            "recipientId" to reelAuthorId,
+                            "senderId" to uid,
+                            "fromUid" to uid,
+                            "fromUsername" to username,
+                            "fromAvatar" to avatar,
+                            "type" to "comment",
+                            "referenceId" to reelId,
+                            "message" to "@$username $preview",
+                            "read" to false,
+                            "timestamp" to FieldValue.serverTimestamp(),
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            } catch (_: Exception) {
+            }
 
             val comment = ReelCommentDto(
                 id = commentDocRef.id,
                 authorId = uid,
                 authorUsername = username,
                 authorAvatar = avatar,
-                text = text.trim()
+                text = trimmedText,
+                gifUrl = uploadedGifUrl
             )
             Result.success(comment)
         } catch (e: Exception) {

@@ -27,6 +27,13 @@ object FirebaseModule {
     @Singleton
     fun provideFirebaseFirestore(): FirebaseFirestore {
         val firestore = Firebase.firestore
+        if (com.deckknob.app.BuildConfig.USE_STAGING_FIRESTORE_EMULATOR) {
+            try {
+                firestore.useEmulator("10.0.2.2", 8080)
+            } catch (_: IllegalStateException) {
+                // Already configured on active instance
+            }
+        }
         val settings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(
                 PersistentCacheSettings.newBuilder()
@@ -34,7 +41,11 @@ object FirebaseModule {
                     .build()
             )
             .build()
-        firestore.firestoreSettings = settings
+        try {
+            firestore.firestoreSettings = settings
+        } catch (_: IllegalStateException) {
+            // Firestore was already initialized by a background service or early call; keep active instance
+        }
         return firestore
     }
 

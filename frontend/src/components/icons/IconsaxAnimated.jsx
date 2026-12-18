@@ -38,6 +38,7 @@ const paths = {
   folder: ['M4 6a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z'],
   'arrow-left': ['M15 18l-6-6 6-6'],
   menu: ['M4 6h16', 'M4 12h16', 'M4 18h16'],
+  disc: ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z', 'M12 7a5 5 0 0 1 5 5', 'M12 17a5 5 0 0 1-5-5'],
 };
 
 export default function IconsaxAnimated({ name, size = 24, className = '', filled = false }) {

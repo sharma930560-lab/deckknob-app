@@ -2,6 +2,7 @@ package com.deckknob.app.ui.feed
 
 
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,8 +22,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 
 import androidx.compose.foundation.lazy.LazyRow
-
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 
 import androidx.compose.foundation.shape.CircleShape
 
@@ -43,6 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 
 import androidx.compose.ui.geometry.Offset
 
@@ -78,6 +82,10 @@ import com.deckknob.app.ui.components.AnnouncementBanner
 import com.deckknob.app.ui.components.DeckKnobLogo
 
 import com.deckknob.app.ui.components.AnimatedFireLikeButton
+import com.deckknob.app.ui.components.CommentGifAttachment
+import com.deckknob.app.ui.components.CommentInputWithGifBar
+import com.deckknob.app.ui.components.instaBounceClickable
+import com.deckknob.app.ui.components.rememberInstaToggleScale
 import com.deckknob.app.ui.components.FireReactionOverlay
 
 import com.deckknob.app.ui.components.HashtagText
@@ -102,6 +110,8 @@ import com.deckknob.app.ui.theme.DeckKnobYellow
 
 fun FeedScreen(
 
+    reselectTrigger: Int = 0,
+
     onOpenCamera: () -> Unit = {},
 
     onOpenUserProfile: (String) -> Unit = {},
@@ -114,9 +124,23 @@ fun FeedScreen(
 
     onOpenSearch: () -> Unit = {},
 
+    onOpenMusicStudio: () -> Unit = {},
+
     viewModel: FeedViewModel = hiltViewModel()
 
 ) {
+
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(reselectTrigger) {
+        if (reselectTrigger > 0) {
+            if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                listState.animateScrollToItem(0)
+            } else {
+                viewModel.loadFeed()
+            }
+        }
+    }
 
     Scaffold(
 
@@ -178,10 +202,35 @@ fun FeedScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
 
+                    // Music Studio
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .instaBounceClickable(onClick = onOpenMusicStudio),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(DeckKnobYellow.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.GraphicEq,
+                                contentDescription = "Music Studio",
+                                tint = DeckKnobYellow,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
                     // Search / Discover
-                    IconButton(
-                        onClick = onOpenSearch,
-                        modifier = Modifier.size(44.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .instaBounceClickable(onClick = onOpenSearch),
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
@@ -200,9 +249,11 @@ fun FeedScreen(
                     }
 
                     // Direct Messages
-                    IconButton(
-                        onClick = onOpenMessages,
-                        modifier = Modifier.size(44.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .instaBounceClickable(onClick = onOpenMessages),
+                        contentAlignment = Alignment.Center
                     ) {
                         Box(
                             modifier = Modifier
@@ -221,13 +272,11 @@ fun FeedScreen(
                     }
 
                     // Notification Bell
-
-                    IconButton(
-
-                        onClick = { viewModel.showNotificationHub = true },
-
-                        modifier = Modifier.size(44.dp)
-
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .instaBounceClickable { viewModel.showNotificationHub = true },
+                        contentAlignment = Alignment.Center
                     ) {
 
                         Box(
@@ -347,11 +396,9 @@ fun FeedScreen(
 
 
             LazyColumn(
-
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-
                 contentPadding = PaddingValues(bottom = 80.dp)
-
             ) {
 
                 // Remote Announcement Banner (OTA Configurable)
@@ -478,7 +525,7 @@ fun FeedScreen(
 
                 item {
 
-                    StoriesStrip()
+                    StoriesStrip(onOpenUserProfile = onOpenUserProfile)
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
 
@@ -550,6 +597,34 @@ fun FeedScreen(
 
                         }
 
+                    }
+
+                    if (!viewModel.activeHashtag.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "FILTERED BY #${viewModel.activeHashtag!!.uppercase()}",
+                                color = DeckKnobYellow,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = "CLEAR ×",
+                                color = Color.LightGray,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.White.copy(alpha = 0.1f))
+                                    .clickable { viewModel.activeHashtag = null }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
 
                     HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 1.dp)
@@ -858,6 +933,7 @@ fun FeedScreen(
                             onToggleLike = { viewModel.toggleLike(post) },
                             onToggleBookmark = { viewModel.toggleBookmark(post) },
                             onCommentClick = { viewModel.openComments(post.id) },
+onHashtagClick = { tag -> viewModel.activeHashtag = if (viewModel.activeHashtag == tag) null else tag },
                             onOpenAuthorProfile = { authorUid ->
                                 if (authorUid.isNotBlank()) onOpenUserProfile(authorUid)
                             }
@@ -1263,7 +1339,8 @@ fun PostCard(
     onToggleLike: () -> Unit,
     onToggleBookmark: () -> Unit = {},
     onCommentClick: () -> Unit = {},
-    onOpenAuthorProfile: (String) -> Unit = {}
+    onOpenAuthorProfile: (String) -> Unit = {},
+    onHashtagClick: (String) -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showBurst by remember { mutableStateOf(false) }
@@ -1529,7 +1606,7 @@ fun PostCard(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { onCommentClick() }
+                    .instaBounceClickable { onCommentClick() }
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Icon(
@@ -1547,16 +1624,21 @@ fun PostCard(
             }
 
             // Share Button
-            IconButton(
-                onClick = {
-                    val sendIntent = android.content.Intent().apply {
-                        action = android.content.Intent.ACTION_SEND
-                        putExtra(android.content.Intent.EXTRA_TEXT, "Check out this signal on DECKKNOB: ${post.caption}\nhttps://deckknob.com")
-                        type = "text/plain"
-                    }
-                    context.startActivity(android.content.Intent.createChooser(sendIntent, "Share Signal"))
-                },
-                modifier = Modifier.size(36.dp)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .instaBounceClickable {
+                        val sendIntent = android.content.Intent().apply {
+                            action = android.content.Intent.ACTION_SEND
+                            putExtra(android.content.Intent.EXTRA_TEXT, "Check out this signal on DECKKNOB: ${post.caption}\nhttps://deckknob.com")
+                            type = "text/plain"
+                        }
+                        try {
+                            context.startActivity(android.content.Intent.createChooser(sendIntent, "Share Signal"))
+                        } catch (_: ActivityNotFoundException) {
+                        }
+                    },
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Share,
@@ -1567,15 +1649,20 @@ fun PostCard(
             }
 
             // Bookmark / Save Button
-            IconButton(
-                onClick = onToggleBookmark,
-                modifier = Modifier.size(36.dp)
+            val bookmarkScale = rememberInstaToggleScale(post.isBookmarked)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .instaBounceClickable(onClick = onToggleBookmark),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (post.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                     contentDescription = if (post.isBookmarked) "Saved to vault" else "Save to vault",
                     tint = if (post.isBookmarked) DeckKnobYellow else Color.White,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier
+                        .size(22.dp)
+                        .scale(bookmarkScale)
                 )
             }
         }
@@ -1596,7 +1683,7 @@ fun PostCard(
 
                     fontSize = 13.sp,
 
-                    onHashtagClick = { /* Navigate to tag */ }
+                    onHashtagClick = onHashtagClick
 
                 )
 
@@ -2024,6 +2111,7 @@ fun PostCommentsSheet(
                                         color = Color.White,
                                         fontSize = 13.sp
                                     )
+                                    CommentGifAttachment(gifUrl = comment.gifUrl)
                                 }
                             }
                         }
@@ -2031,50 +2119,19 @@ fun PostCommentsSheet(
                 }
             }
 
-            // Input Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = viewModel.newCommentText,
-                    onValueChange = { viewModel.newCommentText = it },
-                    placeholder = { Text("Add a comment...", color = Color.Gray, fontSize = 13.sp) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DeckKnobYellow,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    maxLines = 3
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Button(
-                    onClick = {
-                        post?.id?.let { pid ->
-                            viewModel.addComment(pid, viewModel.newCommentText)
-                        }
-                    },
-                    enabled = !viewModel.isSubmittingComment && viewModel.newCommentText.trim().isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DeckKnobYellow,
-                        contentColor = DeckKnobBlack
-                    ),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    if (viewModel.isSubmittingComment) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = DeckKnobBlack)
-                    } else {
-                        Text("POST", fontWeight = FontWeight.Black, fontSize = 12.sp)
+            // Input Bar with Gboard GIF support
+            CommentInputWithGifBar(
+                text = viewModel.newCommentText,
+                onTextChange = { viewModel.newCommentText = it },
+                selectedGifUri = viewModel.newCommentGifUri,
+                onGifSelected = { viewModel.newCommentGifUri = it },
+                isSubmitting = viewModel.isSubmittingComment,
+                onSend = {
+                    post?.id?.let { pid ->
+                        viewModel.addComment(pid, viewModel.newCommentText, viewModel.newCommentGifUri)
                     }
                 }
-            }
+            )
         }
     }
 }

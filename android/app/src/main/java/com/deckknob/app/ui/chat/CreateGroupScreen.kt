@@ -1,6 +1,10 @@
 package com.deckknob.app.ui.chat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,6 +43,13 @@ fun CreateGroupScreen(
 ) {
     val selectedMembers by viewModel.selectedMembers.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
+    val avatarPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.groupImageUri = uri
+        }
+    }
 
     LaunchedEffect(viewModel.createdGroupId) {
         val groupId = viewModel.createdGroupId
@@ -130,17 +141,32 @@ fun CreateGroupScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(60.dp)
+                            .size(64.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF27272A)),
+                            .background(Color(0xFF27272A))
+                            .border(1.5.dp, Color(0xFFDFE104).copy(alpha = 0.5f), CircleShape)
+                            .clickable {
+                                avatarPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            Icons.Default.Groups,
-                            contentDescription = "Group",
-                            tint = Color(0xFFDFE104),
-                            modifier = Modifier.size(32.dp)
-                        )
+                        if (viewModel.groupImageUri != null) {
+                            AsyncImage(
+                                model = viewModel.groupImageUri,
+                                contentDescription = "Group Avatar",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                Icons.Default.Groups,
+                                contentDescription = "Pick group photo",
+                                tint = Color(0xFFDFE104),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))

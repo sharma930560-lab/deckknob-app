@@ -2,11 +2,13 @@ package com.deckknob.app.ui.navigation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.deckknob.app.data.model.update.RemoteAppConfig
 import com.deckknob.app.data.model.update.WhatsNewAnnouncement
 import com.deckknob.app.data.remote.FirestoreQuotaMonitor
 import com.deckknob.app.data.remote.QuotaTelemetry
 import com.deckknob.app.data.repository.AuthRepository
 import com.deckknob.app.data.repository.PostRepository
+import com.deckknob.app.data.repository.RemoteConfigRepository
 import com.deckknob.app.data.repository.SocialRepository
 import com.deckknob.app.notifications.ActiveScreenTracker
 import com.deckknob.app.notifications.AnnouncementManager
@@ -41,8 +43,17 @@ class NavigationViewModel @Inject constructor(
     private val quotaMonitor: FirestoreQuotaMonitor,
     private val postRepository: PostRepository,
     private val socialRepository: SocialRepository,
-    private val announcementManager: AnnouncementManager
+    private val announcementManager: AnnouncementManager,
+    private val remoteConfigRepository: RemoteConfigRepository
 ) : ViewModel() {
+
+    val remoteConfig: StateFlow<RemoteAppConfig> = remoteConfigRepository.config
+
+    fun refreshRemoteConfig() {
+        viewModelScope.launch {
+            remoteConfigRepository.refreshConfig()
+        }
+    }
 
     private val firebaseAuthFlow: Flow<String?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { fbAuth ->
@@ -139,6 +150,16 @@ class NavigationViewModel @Inject constructor(
                 is NotificationDestination.PostContext -> {
                     val doc = firestore.collection("posts").document(baseDestination.postId).get().await()
                     if (doc.exists()) {
+                        baseDestination
+                    } else {
+                        NotificationDestination.FallbackFeed
+                    }
+                }
+                is NotificationDestination.StoryDetails -> {
+                    val doc = firestore.collection("stories").document(baseDestination.storyId).get().await()
+                    val isArchived = doc.getBoolean("isArchived") ?: false
+                    val exp = doc.getTimestamp("expiresAt")?.toDate()?.time ?: Long.MAX_VALUE
+                    if (doc.exists() && !isArchived && exp > System.currentTimeMillis()) {
                         baseDestination
                     } else {
                         NotificationDestination.FallbackFeed

@@ -847,25 +847,91 @@ fun ProfileScreen(
                                                             }
                                                         }
 
-                                                        IconButton(
-                                                            onClick = {
-                                                                if (viewModel.activePlayingTrackUrl == track.audioUrl) {
-                                                                    viewModel.activePlayingTrackUrl = null
-                                                                } else {
-                                                                    viewModel.activePlayingTrackUrl = track.audioUrl
-                                                                }
-                                                            },
-                                                            modifier = Modifier
-                                                                .size(36.dp)
-                                                                .clip(CircleShape)
-                                                                .background(if (viewModel.activePlayingTrackUrl == track.audioUrl) Color(0xFFDFE104) else Color(0xFF27272A))
+                                                        Row(
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                         ) {
-                                                            Icon(
-                                                                imageVector = if (viewModel.activePlayingTrackUrl == track.audioUrl) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                                                contentDescription = "Play/Pause Demo",
-                                                                tint = if (viewModel.activePlayingTrackUrl == track.audioUrl) Color.Black else Color.White,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
+                                                            if (!viewModel.isOtherUser) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .clip(RoundedCornerShape(8.dp))
+                                                                        .background(
+                                                                            if (track.allowDownload) Color(0xFF22C55E).copy(alpha = 0.16f)
+                                                                            else Color.White.copy(alpha = 0.08f)
+                                                                        )
+                                                                        .border(
+                                                                            1.dp,
+                                                                            if (track.allowDownload) Color(0xFF22C55E).copy(alpha = 0.5f)
+                                                                            else Color.White.copy(alpha = 0.16f),
+                                                                            RoundedCornerShape(8.dp)
+                                                                        )
+                                                                        .clickable {
+                                                                            viewModel.toggleTrackDownloadPermission(playlist.id, track.id)
+                                                                        }
+                                                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                                ) {
+                                                                    Text(
+                                                                        text = if (track.allowDownload) "DL: ON" else "DL: OFF",
+                                                                        color = if (track.allowDownload) Color(0xFF4ADE80) else Color.Gray,
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.Black
+                                                                    )
+                                                                }
+                                                            }
+
+                                                            if (track.allowDownload || !viewModel.isOtherUser) {
+                                                                IconButton(
+                                                                    onClick = { viewModel.downloadTrack(track) },
+                                                                    enabled = viewModel.isDownloadingTrackId != track.id,
+                                                                    modifier = Modifier
+                                                                        .size(34.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(Color(0xFF27272A))
+                                                                ) {
+                                                                    if (viewModel.isDownloadingTrackId == track.id) {
+                                                                        CircularProgressIndicator(
+                                                                            modifier = Modifier.size(16.dp),
+                                                                            color = Color(0xFFDFE104),
+                                                                            strokeWidth = 2.dp
+                                                                        )
+                                                                    } else {
+                                                                        Icon(
+                                                                            imageVector = Icons.Default.Download,
+                                                                            contentDescription = "Download track",
+                                                                            tint = if (track.allowDownload) Color(0xFFDFE104) else Color.Gray,
+                                                                            modifier = Modifier.size(17.dp)
+                                                                        )
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                Icon(
+                                                                    imageVector = Icons.Default.Lock,
+                                                                    contentDescription = "Downloads disabled by DJ",
+                                                                    tint = Color.Gray,
+                                                                    modifier = Modifier.size(16.dp)
+                                                                )
+                                                            }
+
+                                                            IconButton(
+                                                                onClick = {
+                                                                    if (viewModel.activePlayingTrackUrl == track.audioUrl) {
+                                                                        viewModel.activePlayingTrackUrl = null
+                                                                    } else {
+                                                                        viewModel.activePlayingTrackUrl = track.audioUrl
+                                                                    }
+                                                                },
+                                                                modifier = Modifier
+                                                                    .size(36.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(if (viewModel.activePlayingTrackUrl == track.audioUrl) Color(0xFFDFE104) else Color(0xFF27272A))
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = if (viewModel.activePlayingTrackUrl == track.audioUrl) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                                    contentDescription = "Play/Pause Demo",
+                                                                    tint = if (viewModel.activePlayingTrackUrl == track.audioUrl) Color.Black else Color.White,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1646,6 +1712,26 @@ fun UploadDemoDialog(
                         if (viewModel.newDemoAudioUri != null) "AUDIO FILE SELECTED" else "SELECT AUDIO FILE",
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Allow listeners to download",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Switch(
+                        checked = viewModel.newDemoAllowDownload,
+                        onCheckedChange = { viewModel.newDemoAllowDownload = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.Black,
+                            checkedTrackColor = Color(0xFFDFE104)
+                        )
                     )
                 }
             }

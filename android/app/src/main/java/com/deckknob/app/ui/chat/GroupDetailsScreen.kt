@@ -1,9 +1,11 @@
 package com.deckknob.app.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,7 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
-import com.deckknob.app.data.model.UserDto
+import com.deckknob.app.data.model.GroupMediaDto
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,12 +51,16 @@ fun GroupDetailsScreen(
 
     val group = viewModel.currentGroup
     val members = viewModel.members
+    val memberRecords = viewModel.filteredMemberRecords
     val addMemberResults by viewModel.addMemberResults.collectAsState()
+    val selectedCandidates by viewModel.selectedCandidates.collectAsState()
+    val scope = rememberCoroutineScope()
 
     var showLeaveDialog by remember { mutableStateOf(false) }
     var showEditInfoDialog by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var editDesc by remember { mutableStateOf("") }
+    var viewerMedia by remember { mutableStateOf<Pair<GroupMediaDto, String>?>(null) }
 
     Scaffold(
         topBar = {
@@ -168,32 +176,83 @@ fun GroupDetailsScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "${members.size} members",
+                        text = "${group?.memberCount ?: members.size} members",
                         color = Color(0xFFDFE104),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
+
+                    if (viewModel.statusMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = viewModel.statusMessage.orEmpty(),
+                            color = Color(0xFFDFE104),
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (viewModel.errorMessage != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = viewModel.errorMessage.orEmpty(),
+                            color = Color(0xFFEF4444),
+                            fontSize = 12.sp
+                        )
+                    }
                 }
 
-                HorizontalDivider(color = Color(0xFF27272A), thickness = 0.5.dp)
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Admin Add Members Section
-                if (viewModel.isAdmin) {
-                    Text(
-                        text = "ADD MEMBERS",
-                        color = Color(0xFFA1A1AA),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        letterSpacing = 1.sp
+                // Members / Media Tabs
+                TabRow(
+                    selectedTabIndex = viewModel.selectedTab,
+                    containerColor = Color(0xFF09090B),
+                    contentColor = Color(0xFFDFE104),
+                    indicator = { tabPositions ->
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[viewModel.selectedTab]),
+                            color = Color(0xFFDFE104)
+                        )
+                    }
+                ) {
+                    Tab(
+                        selected = viewModel.selectedTab == 0,
+                        onClick = { viewModel.selectedTab = 0 },
+                        text = { Text("Members", fontWeight = FontWeight.Bold) }
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Tab(
+                        selected = viewModel.selectedTab == 1,
+                        onClick = { viewModel.selectedTab = 1 },
+                        text = { Text("Media", fontWeight = FontWeight.Bold) }
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
 
+            if (viewModel.selectedTab == 0) {
+                if (viewModel.isAdmin) {
+                    item {
+                        Button(
+                            onClick = { viewModel.showAddMembersSheet = true },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFDFE104),
+                                contentColor = Color.Black
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                        ) {
+                            Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Add People (Multi-Select)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+
+                // Search within existing group members
+                item {
                     OutlinedTextField(
-                        value = viewModel.addMemberQuery,
-                        onValueChange = { viewModel.onSearchAddMembers(it) },
-                        placeholder = { Text("Search users to add to group...", color = Color(0xFF71717A), fontSize = 13.sp) },
-                        leadingIcon = { Icon(Icons.Default.PersonAdd, contentDescription = null, tint = Color.Gray) },
+                        value = viewModel.memberSearchQuery,
+                        onValueChange = { viewModel.memberSearchQuery = it },
+                        placeholder = { Text("Search group members...", color = Color(0xFF71717A), fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.Gray) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -206,151 +265,251 @@ fun GroupDetailsScreen(
                             unfocusedTextColor = Color.White
                         )
                     )
-
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "MEMBERS (${group?.memberCount ?: memberRecords.size})",
+                        color = Color(0xFFA1A1AA),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        letterSpacing = 1.sp
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
-            }
 
-            // Search add members results
-            if (viewModel.isAdmin && addMemberResults.isNotEmpty()) {
-                items(addMemberResults, key = { "search_${it.uid}" }) { user ->
+                items(memberRecords, key = { it.uid }) { record ->
+                    val isMemberOwner = record.uid == group?.ownerId || record.role == "owner"
+                    val isMemberAdmin = group?.adminIds?.contains(record.uid) == true || record.role == "admin"
+                    val isSelf = record.uid == viewModel.currentUserId
+                    val addedByName = if (record.addedByUid.isNotBlank() && record.addedByUid != record.uid) {
+                        viewModel.memberRecords.firstOrNull { it.uid == record.addedByUid }?.username?.let { "Added by @$it" }
+                    } else null
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp),
+                            .clickable { onOpenUserProfile?.invoke(record.uid) }
+                            .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "@${user.username} (${user.name})",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = { viewModel.addMemberToGroup(user) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDFE104)),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF27272A)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text("Add", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            if (record.profilePic.isNotBlank()) {
+                                AsyncImage(
+                                    model = record.profilePic,
+                                    contentDescription = record.username,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            } else {
+                                Icon(Icons.Default.Person, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(24.dp))
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = record.displayName.ifBlank { record.username } + if (isSelf) " (You)" else "",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (isMemberOwner) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(color = Color(0xFFDFE104), shape = RoundedCornerShape(4.dp)) {
+                                        Text(
+                                            text = "OWNER",
+                                            color = Color.Black,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                } else if (isMemberAdmin) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Surface(color = Color(0xFF3F3F46), shape = RoundedCornerShape(4.dp)) {
+                                        Text(
+                                            text = "ADMIN",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = listOfNotNull("@${record.username}".takeIf { record.username.isNotBlank() }, addedByName).joinToString(" • "),
+                                color = Color.Gray,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (!isSelf && !isMemberOwner && viewModel.isAdmin) {
+                            IconButton(onClick = { viewModel.removeMemberFromGroup(record.uid) }) {
+                                Icon(Icons.Default.PersonRemove, contentDescription = "Remove Member", tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
+                            }
+                        }
+
+                        if (!isSelf && viewModel.isOwner) {
+                            IconButton(onClick = { viewModel.transferOwnership(record.uid) }) {
+                                Icon(Icons.Default.Shield, contentDescription = "Make Owner", tint = Color(0xFFDFE104), modifier = Modifier.size(20.dp))
+                            }
                         }
                     }
                     HorizontalDivider(color = Color(0xFF18181B), thickness = 0.5.dp)
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(16.dp))
+                if (viewModel.hasMoreMembers) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                            TextButton(onClick = { viewModel.loadMoreMembers() }, enabled = !viewModel.isLoadingMoreMembers) {
+                                Text(
+                                    text = if (viewModel.isLoadingMoreMembers) "Loading..." else "Load more members",
+                                    color = Color(0xFFDFE104),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-
-            // Member list header
-            item {
-                Text(
-                    text = "MEMBERS (${members.size})",
-                    color = Color(0xFFA1A1AA),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            // Members list
-            items(members, key = { it.uid }) { user ->
-                val isMemberOwner = user.uid == group?.ownerId
-                val isMemberAdmin = group?.adminIds?.contains(user.uid) == true
-                val isSelf = user.uid == viewModel.currentUserId
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenUserProfile?.invoke(user.uid) }
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF27272A)),
-                        contentAlignment = Alignment.Center
+            } else {
+                // Media Gallery Tab
+                item {
+                    val filters = listOf(
+                        "all" to "All",
+                        "image" to "Photos",
+                        "video" to "Videos",
+                        "gif" to "GIFs",
+                        "expiring" to "Expiring"
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                     ) {
-                        if (!user.profilePic.isNullOrBlank()) {
-                            AsyncImage(
-                                model = user.profilePic,
-                                contentDescription = user.username,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
+                        items(filters, key = { it.first }) { (key, label) ->
+                            val selected = viewModel.mediaFilter == key
+                            FilterChip(
+                                selected = selected,
+                                onClick = { viewModel.selectMediaFilter(key) },
+                                label = { Text(label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFFDFE104),
+                                    selectedLabelColor = Color.Black,
+                                    containerColor = Color(0xFF18181B),
+                                    labelColor = Color.White
+                                )
                             )
-                        } else {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+
+                if (viewModel.isLoadingMedia && viewModel.mediaItems.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color(0xFFDFE104))
+                        }
+                    }
+                } else if (viewModel.mediaItems.isEmpty()) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "No shared media in this category yet.",
+                                color = Color.Gray,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                } else {
+                    val rows = viewModel.mediaItems.chunked(3)
+                    items(rows.size) { rowIdx ->
+                        val rowItems = rows[rowIdx]
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        ) {
+                            for (media in rowItems) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF18181B))
+                                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            scope.launch {
+                                                val res = viewModel.openGalleryMediaUrl(media)
+                                                res.onSuccess { url ->
+                                                    viewerMedia = media to url
+                                                }.onFailure { err ->
+                                                    viewModel.errorMessage = err.localizedMessage
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (media.expiryMode == "view_once" || media.expiryMode == "after_open") {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Icon(Icons.Default.VisibilityOff, contentDescription = "Disappearing media", tint = Color(0xFFDFE104))
+                                            Text(
+                                                text = if (media.expiryMode == "view_once") "1x" else "Timed",
+                                                color = Color(0xFFDFE104),
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    } else {
+                                        AsyncImage(
+                                            model = media.thumbnailUrl.ifBlank { media.mediaUrl },
+                                            contentDescription = media.caption,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (media.mediaType == "video") {
+                                            Icon(
+                                                Icons.Default.PlayCircleFilled,
+                                                contentDescription = "Video",
+                                                tint = Color.White.copy(alpha = 0.9f),
+                                                modifier = Modifier.size(30.dp)
+                                            )
+                                        } else if (media.mediaType == "gif") {
+                                            Surface(
+                                                color = Color.Black.copy(alpha = 0.7f),
+                                                shape = RoundedCornerShape(4.dp),
+                                                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
+                                            ) {
+                                                Text("GIF", color = Color(0xFFDFE104), fontSize = 10.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            repeat(3 - rowItems.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = user.name.ifBlank { user.username } + if (isSelf) " (You)" else "",
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (isMemberOwner) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    color = Color(0xFFDFE104),
-                                    shape = RoundedCornerShape(4.dp)
-                                ) {
-                                    Text(
-                                        text = "OWNER",
-                                        color = Color.Black,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
-                            } else if (isMemberAdmin) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Surface(
-                                    color = Color(0xFF3F3F46),
-                                    shape = RoundedCornerShape(4.dp)
-                                ) {
-                                    Text(
-                                        text = "ADMIN",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 9.sp,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
+                    if (viewModel.hasMoreMedia) {
+                        item {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                                TextButton(onClick = { viewModel.loadMediaGallery(reset = false) }) {
+                                    Text("Load more media", color = Color(0xFFDFE104), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
-                        Text(
-                            text = "@${user.username}",
-                            color = Color.Gray,
-                            fontSize = 12.sp
-                        )
-                    }
-
-                    // Admin options for other members
-                    if (!isSelf && !isMemberOwner && viewModel.isAdmin) {
-                        IconButton(onClick = { viewModel.removeMemberFromGroup(user.uid) }) {
-                            Icon(Icons.Default.PersonRemove, contentDescription = "Remove Member", tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    // Owner can transfer ownership
-                    if (!isSelf && viewModel.isOwner) {
-                        IconButton(onClick = { viewModel.transferOwnership(user.uid) }) {
-                            Icon(Icons.Default.Shield, contentDescription = "Make Owner", tint = Color(0xFFDFE104), modifier = Modifier.size(20.dp))
-                        }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF18181B), thickness = 0.5.dp)
             }
 
             // Leave group button
@@ -455,6 +614,35 @@ fun GroupDetailsScreen(
                 }
             },
             containerColor = Color(0xFF18181B)
+        )
+    }
+
+    if (viewModel.showAddMembersSheet) {
+        AddGroupMembersSheet(
+            query = viewModel.addMemberQuery,
+            onQueryChange = { viewModel.onSearchAddMembers(it) },
+            searchResults = addMemberResults,
+            selectedCandidates = selectedCandidates,
+            existingMemberUids = group?.participants.orEmpty().toSet(),
+            isSearching = viewModel.isSearchingMembers,
+            isAdding = viewModel.isAddingMembers,
+            onToggleCandidate = { viewModel.toggleCandidate(it) },
+            onSelectAllVisible = { viewModel.selectAllVisibleCandidates() },
+            onRemoveCandidate = { viewModel.removeCandidate(it) },
+            onConfirmAdd = { viewModel.confirmBatchAddMembers() },
+            onDismiss = { viewModel.showAddMembersSheet = false }
+        )
+    }
+
+    val activeViewer = viewerMedia
+    if (activeViewer != null) {
+        MediaViewerDialog(
+            mediaUrl = activeViewer.second,
+            mediaType = activeViewer.first.mediaType,
+            caption = activeViewer.first.caption,
+            allowDownload = activeViewer.first.expiryMode == "none",
+            expiryNotice = if (activeViewer.first.expiryMode != "none") "Disappearing media. Screenshots may still capture content." else null,
+            onDismiss = { viewerMedia = null }
         )
     }
 }

@@ -28,7 +28,9 @@ import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,6 +65,7 @@ import com.deckknob.app.ui.profile.ProfileScreen
 import com.deckknob.app.ui.reels.ReelsScreen
 import com.deckknob.app.ui.search.SearchScreen
 import com.deckknob.app.ui.settings.SettingsScreen
+import com.deckknob.app.ui.studio.MusicStudioScreen
 import com.deckknob.app.ui.settings.UpdateCenterScreen
 
 @Composable
@@ -135,6 +138,11 @@ fun MainScreen(
                     launchSingleTop = true
                 }
             }
+            is NotificationDestination.StoryDetails -> {
+                navController.navigate(Screen.Feed.route) {
+                    launchSingleTop = true
+                }
+            }
             NotificationDestination.FallbackFeed -> {
                 navController.navigate(Screen.Feed.route) {
                     popUpTo(navController.graph.findStartDestination().id) {
@@ -159,6 +167,7 @@ fun MainScreen(
 
     val currentRoute = currentDestination?.route
     val shouldShowBottomBar = currentRoute in bottomNavRoutes
+    var feedReselectCount by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
@@ -168,12 +177,14 @@ fun MainScreen(
         ) {
             composable(Screen.Feed.route) {
                 FeedScreen(
+                    reselectTrigger = feedReselectCount,
                     onOpenCamera = { navController.navigate(Screen.Camera.route) },
                     onOpenUserProfile = { uid -> navController.navigate(Screen.UserProfile.createRoute(uid)) },
                     onOpenEventDetails = { eventId -> navController.navigate(Screen.EventDetails.createRoute(eventId)) },
                     onNavigateToEvents = { navController.navigate(Screen.Events.route) },
                     onOpenMessages = { navController.navigate(Screen.Messages.route) },
-                    onOpenSearch = { navController.navigate(Screen.Search.route) }
+                    onOpenSearch = { navController.navigate(Screen.Search.route) },
+                    onOpenMusicStudio = { navController.navigate(Screen.MusicStudio.route) }
                 )
             }
 
@@ -343,6 +354,12 @@ fun MainScreen(
                 )
             }
 
+            composable(Screen.MusicStudio.route) {
+                MusicStudioScreen(
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
             composable(Screen.Search.route) {
                 SearchScreen(
                     onBack = { navController.popBackStack() },
@@ -420,12 +437,16 @@ fun MainScreen(
                     currentDestination?.hierarchy?.any { it.route == screen.route } == true
                 },
                 onItemClick = { screen ->
-                    navController.navigate(screen.route) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
+                    if (screen == Screen.Feed && currentRoute == Screen.Feed.route) {
+                        feedReselectCount++
+                    } else {
+                        navController.navigate(screen.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
                     }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)

@@ -29,7 +29,16 @@ export default function AppShell() {
   return (
     <div className="min-h-[100dvh] bg-[#09090B] text-[#FAFAFA]">
       <header className="sticky top-0 z-40 flex h-14 sm:h-16 items-center justify-between border-b border-white/[0.08] bg-[#09090B]/86 px-3 sm:px-4 backdrop-blur-xl lg:hidden">
-        <Link to="/feed" className="text-lg sm:text-xl font-black tracking-[-0.08em]">DECKKNOB</Link>
+        <div className="flex items-center gap-2">
+          <Link to="/feed" className="text-lg sm:text-xl font-black tracking-[-0.08em]">DECKKNOB</Link>
+          <Link
+            to="/dj-course"
+            className="rounded-full border border-[#DFE104]/30 bg-[#DFE104]/10 px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#DFE104] hover:bg-[#DFE104] hover:text-black transition-colors"
+            aria-label="DJ Course"
+          >
+            DJ Course
+          </Link>
+        </div>
         <div className="flex items-center gap-1.5">
           <button
             onClick={() => handleOpenCamera('story')}

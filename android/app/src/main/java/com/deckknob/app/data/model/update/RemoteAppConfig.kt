@@ -58,6 +58,13 @@ data class RemoteAppConfig(
     val latestVersionCode: Int = 5,
     val latestVersionName: String = "1.0.4",
     val mandatoryUpdate: Boolean = false,
+    val updatePolicyEnabled: Boolean = true,
+    val updateTitle: String = "A new DECKKNOB update is available",
+    val updateMessage: String = "Update DECKKNOB to continue using the app.",
+    val updateUrl: String = "",
+    val updateSha256: String = "",
+    val releaseNotes: List<String> = emptyList(),
+    val updatedAt: Long = 0L,
     val featureFlags: Map<String, Boolean> = SAFE_DEFAULT_FEATURE_FLAGS,
     val emergencyKillSwitches: Map<String, Boolean> = mapOf(
         "disable_group_creation" to false,
@@ -133,5 +140,19 @@ data class RemoteAppConfig(
      */
     fun isVersionCompatible(installedVersionCode: Int): Boolean {
         return installedVersionCode >= minSupportedVersionCode
+    }
+
+    /**
+     * Enforces global mandatory update when the policy is enabled, forceUpdate/mandatoryUpdate
+     * is true, and the installed versionCode is strictly below minSupportedVersionCode.
+     */
+    fun isMandatoryUpdateRequired(installedVersionCode: Int): Boolean {
+        if (!updatePolicyEnabled || !mandatoryUpdate) return false
+        return installedVersionCode < minSupportedVersionCode
+    }
+
+    fun hasValidHttpsUpdateUrl(): Boolean {
+        val trimmed = updateUrl.trim()
+        return trimmed.startsWith("https://", ignoreCase = true) && trimmed.length > "https://".length
     }
 }

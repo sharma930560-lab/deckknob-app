@@ -1,14 +1,19 @@
 package com.deckknob.app.ui.stories
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,18 +25,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.deckknob.app.data.model.MusicDto
+import com.deckknob.app.data.model.StoryAudienceType
+import com.deckknob.app.data.model.StorySticker
+import com.deckknob.app.data.model.StoryStickerType
 import com.deckknob.app.ui.components.MusicPickerSheet
+import com.deckknob.app.ui.theme.DeckKnobYellow
 
 enum class StoryFilter(val id: String, val label: String, val tintColor: Color? = null, val isMono: Boolean = false) {
     NORMAL("normal", "Normal", null),
@@ -42,6 +52,8 @@ enum class StoryFilter(val id: String, val label: String, val tintColor: Color? 
     GLOW("glow", "Neon Rave", Color(0xFFDFE104))
 }
 
+private val DRAW_COLORS = listOf("#DFE104", "#FFFFFF", "#FF3B30", "#00E5FF", "#22C55E", "#A855F7", "#000000")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StoryEditorDialog(
@@ -50,22 +62,38 @@ fun StoryEditorDialog(
 ) {
     var showMusicPicker by remember { mutableStateOf(false) }
     var showTextEditor by remember { mutableStateOf(false) }
+    var showStickerPicker by remember { mutableStateOf(false) }
     var showFiltersStrip by remember { mutableStateOf(false) }
     var showAdjustments by remember { mutableStateOf(false) }
+    var showAudienceSheet by remember { mutableStateOf(false) }
+    var showCloseFriends by remember { mutableStateOf(false) }
 
-    var draftText by remember { mutableStateOf(viewModel.textOverlay) }
+    var isDrawingMode by remember { mutableStateOf(false) }
+    var drawColorHex by remember { mutableStateOf("#DFE104") }
+    var drawStrokeWidth by remember { mutableFloatStateOf(10f) }
+    var isHighlighter by remember { mutableStateOf(false) }
+    var isEraser by remember { mutableStateOf(false) }
+
+    var canvasSize by remember { mutableStateOf(IntSize(1080, 1920)) }
+
+    val addSlidesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 8)
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            viewModel.appendSlidesToStudio(uris, isVideo = false)
+        }
+    }
+
+    val draft = viewModel.activeDraft ?: return
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            dismissOnBackPress = true
-        )
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
+                .background(parseHexColor(draft.backgroundHex, Color.Black))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -74,458 +102,377 @@ fun StoryEditorDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 90.dp),
+                    .padding(bottom = 118.dp)
+                    .onSizeChanged { canvasSize = it }
+                    .then(
+                        if (!isDrawingMode) {
+                            Modifier.pointerInput(draft.id) {
+                                detectTransformGestures { _, pan, zoom, rotation ->
+                                    viewModel.updateActiveDraft { d ->
+                                        d.copy(
+                                            cropZoom = (d.cropZoom * zoom).coerceIn(0.6f, 4f),
+                                            cropOffsetX = d.cropOffsetX + pan.x,
+                                            cropOffsetY = d.cropOffsetY + pan.y,
+                                            rotationDeg = d.rotationDeg + rotation
+                                        )
+                                    }
+                                }
+                            }
+                        } else Modifier
+                    ),
                 contentAlignment = Alignment.Center
             ) {
-                val currentFilter = StoryFilter.values().firstOrNull { it.id == viewModel.filterName } ?: StoryFilter.NORMAL
-
-                // Media Display with Mono ColorMatrix if selected
-                val colorFilter = if (currentFilter.isMono) {
-                    ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
-                } else null
+                val currentFilter = StoryFilter.entries.firstOrNull { it.id == draft.filterName } ?: StoryFilter.NORMAL
+                val colorFilter = buildAdjustmentColorFilter(
+                    filterName = draft.filterName,
+                    brightness = draft.brightness,
+                    contrast = draft.contrast,
+                    saturation = draft.saturation
+                )
 
                 AsyncImage(
-                    model = viewModel.selectedMediaUri,
+                    model = draft.mediaUri,
                     contentDescription = "Story Media",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = draft.cropZoom
+                            scaleY = draft.cropZoom
+                            translationX = draft.cropOffsetX
+                            translationY = draft.cropOffsetY
+                            rotationZ = draft.rotationDeg
+                        },
+                    contentScale = if (draft.fitMode == "fit") ContentScale.Fit else ContentScale.Crop,
                     colorFilter = colorFilter
                 )
 
-                // Filter Tint Overlay
                 currentFilter.tintColor?.let { tint ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(tint.copy(alpha = 0.22f))
+                    Box(modifier = Modifier.fillMaxSize().background(tint.copy(alpha = 0.22f)))
+                }
+
+                // Drawing overlay
+                StoryDrawingOverlay(
+                    paths = draft.drawingPaths,
+                    isDrawingEnabled = isDrawingMode,
+                    activeColorHex = drawColorHex,
+                    activeStrokeWidth = drawStrokeWidth,
+                    isHighlighter = isHighlighter,
+                    isEraser = isEraser,
+                    onPathCompleted = { viewModel.addDrawingPath(it) }
+                )
+
+                // Draggable/resizable/rotatable Text layers
+                draft.textLayers.forEach { layer ->
+                    StoryTextLayerView(
+                        layer = layer,
+                        containerSize = canvasSize,
+                        editable = !isDrawingMode,
+                        onTransformChange = { viewModel.updateTextLayer(it) },
+                        onDelete = { viewModel.removeTextLayer(layer.id) }
                     )
                 }
 
-                // Brightness & Contrast Adjustment Overlay
-                if (viewModel.brightness != 0f) {
-                    val overlayColor = if (viewModel.brightness > 0f) {
-                        Color.White.copy(alpha = viewModel.brightness.coerceIn(0f, 0.4f))
-                    } else {
-                        Color.Black.copy(alpha = (-viewModel.brightness).coerceIn(0f, 0.5f))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(overlayColor)
+                // Draggable/resizable/rotatable Stickers
+                draft.stickers.forEach { sticker ->
+                    StoryStickerOverlayView(
+                        sticker = sticker,
+                        containerSize = canvasSize,
+                        editable = !isDrawingMode,
+                        music = draft.music,
+                        onTransformChange = { viewModel.updateSticker(it) },
+                        onDelete = { viewModel.removeSticker(sticker.id) }
                     )
-                }
-
-                // Floating Text Sticker Overlay
-                if (viewModel.textOverlay.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(horizontal = 24.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.Black.copy(alpha = 0.75f))
-                            .border(1.5.dp, Color(0xFFDFE104), RoundedCornerShape(14.dp))
-                            .clickable {
-                                draftText = viewModel.textOverlay
-                                showTextEditor = true
-                            }
-                            .padding(horizontal = 20.dp, vertical = 12.dp)
-                    ) {
-                        Text(
-                            text = viewModel.textOverlay,
-                            color = Color(0xFFDFE104),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Black,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-
-                // Floating Music Pill
-                viewModel.attachedMusic?.let { music ->
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 70.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color.Black.copy(alpha = 0.75f))
-                            .border(1.dp, Color(0xFFDFE104).copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = Color(0xFFDFE104),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${music.title} • ${music.artist}",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Remove music",
-                            tint = Color.LightGray,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { viewModel.attachedMusic = null }
-                        )
-                    }
                 }
             }
 
-            // TOP ACTION BAR (Dismiss, Text, Music, Filters, Adjust)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .align(Alignment.TopCenter),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.5f))
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
-                }
-
+            // TOP STUDIO BAR
+            Column(modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Text Tool
                     IconButton(
-                        onClick = {
-                            draftText = viewModel.textOverlay
-                            showTextEditor = true
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (viewModel.textOverlay.isNotEmpty()) Color(0xFFDFE104) else Color.Black.copy(alpha = 0.5f))
+                        onClick = onDismiss,
+                        modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
                     ) {
-                        Icon(
-                            Icons.Default.TextFields,
-                            contentDescription = "Text Sticker",
-                            tint = if (viewModel.textOverlay.isNotEmpty()) Color.Black else Color.White
-                        )
+                        Icon(Icons.Default.Close, contentDescription = "Discard", tint = Color.White)
                     }
 
-                    // Music Tool
-                    IconButton(
-                        onClick = { showMusicPicker = true },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (viewModel.attachedMusic != null) Color(0xFFDFE104) else Color.Black.copy(alpha = 0.5f))
+                    // Audience Pill
+                    Surface(
+                        color = if (viewModel.selectedAudience == StoryAudienceType.CLOSE_FRIENDS) Color(0xFF22C55E) else Color.Black.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.clickable { showAudienceSheet = true }
                     ) {
-                        Icon(
-                            Icons.Default.MusicNote,
-                            contentDescription = "Music Soundtrack",
-                            tint = if (viewModel.attachedMusic != null) Color.Black else Color.White
-                        )
-                    }
-
-                    // Filter Tool
-                    IconButton(
-                        onClick = {
-                            showFiltersStrip = !showFiltersStrip
-                            showAdjustments = false
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (viewModel.filterName != "normal") Color(0xFFDFE104) else Color.Black.copy(alpha = 0.5f))
-                    ) {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = "Filters",
-                            tint = if (viewModel.filterName != "normal") Color.Black else Color.White
-                        )
-                    }
-
-                    // Adjustments Tool (Brightness/Contrast)
-                    IconButton(
-                        onClick = {
-                            showAdjustments = !showAdjustments
-                            showFiltersStrip = false
-                        },
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (viewModel.brightness != 0f) Color(0xFFDFE104) else Color.Black.copy(alpha = 0.5f))
-                    ) {
-                        Icon(
-                            Icons.Default.Tune,
-                            contentDescription = "Adjustments",
-                            tint = if (viewModel.brightness != 0f) Color.Black else Color.White
-                        )
-                    }
-                }
-            }
-
-            // FILTER PRESETS CAROUSEL (Animated slide up above bottom bar)
-            AnimatedVisibility(
-                visible = showFiltersStrip,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.85f))
-                        .padding(vertical = 12.dp, horizontal = 16.dp)
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    StoryFilter.values().forEach { filter ->
-                        val isSelected = viewModel.filterName == filter.id
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier
-                                .clickable { viewModel.filterName = filter.id }
-                                .padding(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        width = if (isSelected) 2.5.dp else 1.dp,
-                                        color = if (isSelected) Color(0xFFDFE104) else Color(0xFF3F3F46),
-                                        shape = CircleShape
-                                    )
-                                    .background(filter.tintColor ?: Color(0xFF27272A)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (filter.isMono) {
-                                    Icon(
-                                        Icons.Default.FilterBAndW,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                } else if (filter == StoryFilter.NORMAL) {
-                                    Icon(
-                                        Icons.Default.PanoramaFishEye,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
+                        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (viewModel.selectedAudience == StoryAudienceType.CLOSE_FRIENDS) Icons.Default.Star else Icons.Default.Public,
+                                contentDescription = null,
+                                tint = if (viewModel.selectedAudience == StoryAudienceType.CLOSE_FRIENDS) Color.Black else DeckKnobYellow,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = filter.label,
-                                fontSize = 11.sp,
-                                color = if (isSelected) Color(0xFFDFE104) else Color.LightGray,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                text = viewModel.selectedAudience.label,
+                                color = if (viewModel.selectedAudience == StoryAudienceType.CLOSE_FRIENDS) Color.Black else Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
                             )
                         }
                     }
-                }
-            }
 
-            // ADJUSTMENTS PANEL (Brightness slider)
-            AnimatedVisibility(
-                visible = showAdjustments,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 96.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.9f))
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "BRIGHTNESS",
-                            color = Color(0xFFDFE104),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${(viewModel.brightness * 100).toInt()}%",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Slider(
-                        value = viewModel.brightness,
-                        onValueChange = { viewModel.brightness = it },
-                        valueRange = -0.3f..0.3f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFFDFE104),
-                            activeTrackColor = Color(0xFFDFE104),
-                            inactiveTrackColor = Color(0xFF3F3F46)
-                        )
-                    )
-                }
-            }
-
-            // BOTTOM PUBLISHING DOCK
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(Color.Black.copy(alpha = 0.95f))
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Caption / Track info input
-                OutlinedTextField(
-                    value = viewModel.caption,
-                    onValueChange = { viewModel.caption = it },
-                    placeholder = { Text("Caption or #genre...", color = Color.Gray, fontSize = 13.sp) },
-                    modifier = Modifier.weight(1f),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedBorderColor = Color(0xFFDFE104),
-                        unfocusedBorderColor = Color(0xFF3F3F46),
-                        focusedContainerColor = Color(0xFF141416),
-                        unfocusedContainerColor = Color(0xFF141416)
-                    ),
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp)
-                )
-
-                // High-Contrast Yellow Publish Story Button
-                Button(
-                    onClick = { viewModel.submitStory() },
-                    enabled = !viewModel.isUploading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFDFE104),
-                        contentColor = Color.Black
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    if (viewModel.isUploading) {
-                        CircularProgressIndicator(
-                            color = Color.Black,
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Text(
-                            text = "YOUR STORY",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.5.sp
-                        )
-                    }
-                }
-            }
-
-            // TEXT STICKER EDITOR OVERLAY DIALOG
-            if (showTextEditor) {
-                Dialog(
-                    onDismissRequest = {
-                        viewModel.textOverlay = draftText.trim()
-                        showTextEditor = false
-                    }
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF18181B))
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "STORY TEXT OVERLAY",
-                            color = Color(0xFFDFE104),
-                            fontWeight = FontWeight.Black,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        OutlinedTextField(
-                            value = draftText,
-                            onValueChange = { draftText = it },
-                            placeholder = { Text("DROP YOUR TEXT HERE...", color = Color.Gray) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedBorderColor = Color(0xFFDFE104),
-                                unfocusedBorderColor = Color(0xFF3F3F46)
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(
+                            onClick = {
+                                viewModel.updateActiveDraft { d ->
+                                    d.copy(fitMode = if (d.fitMode == "crop") "fit" else "crop")
+                                }
+                            },
+                            modifier = Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    draftText = ""
-                                    viewModel.textOverlay = ""
-                                    showTextEditor = false
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
+                            Icon(Icons.Default.AspectRatio, contentDescription = "Fit/Fill", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = { viewModel.updateActiveDraft { it.copy(rotationDeg = (it.rotationDeg + 90f) % 360f) } },
+                            modifier = Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                        ) {
+                            Icon(Icons.Default.RotateRight, contentDescription = "Rotate", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                // Multi-slide strip
+                if (viewModel.slideDrafts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        itemsIndexed(viewModel.slideDrafts) { idx, slide ->
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(2.dp, if (idx == viewModel.activeSlideIndex) DeckKnobYellow else Color.White.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.selectSlide(idx) }
                             ) {
-                                Text("Clear", color = Color.LightGray)
+                                AsyncImage(model = slide.mediaUri, contentDescription = "Slide ${idx + 1}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                                if (viewModel.slideDrafts.size > 1) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(14.dp)
+                                            .background(Color.Black.copy(alpha = 0.7f), CircleShape)
+                                            .clickable { viewModel.removeSlide(idx) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Remove slide", tint = Color.White, modifier = Modifier.size(10.dp))
+                                    }
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    viewModel.textOverlay = draftText.trim()
-                                    showTextEditor = false
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFDFE104),
-                                    contentColor = Color.Black
-                                ),
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
+                        }
+                        item {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.6f))
+                                    .border(1.dp, DeckKnobYellow, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        addSlidesLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                                    },
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Done", fontWeight = FontWeight.Black)
+                                Icon(Icons.Default.Add, contentDescription = "Add slide", tint = DeckKnobYellow, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
             }
 
-            // MUSIC PICKER SHEET
-            if (showMusicPicker) {
-                MusicPickerSheet(
-                    onDismiss = { showMusicPicker = false },
-                    onTrackSelected = { music ->
-                        viewModel.attachedMusic = music
-                        showMusicPicker = false
-                    },
-                    onClearMusic = {
-                        viewModel.attachedMusic = null
-                        showMusicPicker = false
+            // DRAWING CONTROLS BAR
+            AnimatedVisibility(
+                visible = isDrawingMode,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 122.dp)
+            ) {
+                Surface(color = Color.Black.copy(alpha = 0.85f), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = !isHighlighter && !isEraser, onClick = { isHighlighter = false; isEraser = false }, label = { Text("Pen", fontSize = 11.sp) })
+                                FilterChip(selected = isHighlighter, onClick = { isHighlighter = true; isEraser = false }, label = { Text("Highlight", fontSize = 11.sp) })
+                                FilterChip(selected = isEraser, onClick = { isEraser = true; isHighlighter = false }, label = { Text("Eraser", fontSize = 11.sp) })
+                            }
+                            Row {
+                                IconButton(onClick = { viewModel.undoDrawingPath() }) { Icon(Icons.Default.Undo, contentDescription = "Undo", tint = Color.White) }
+                                IconButton(onClick = { viewModel.redoDrawingPath() }) { Icon(Icons.Default.Redo, contentDescription = "Redo", tint = Color.White) }
+                                TextButton(onClick = { isDrawingMode = false }) { Text("Done", color = DeckKnobYellow, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            items(DRAW_COLORS) { hex ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(parseHexColor(hex))
+                                        .border(2.dp, if (drawColorHex == hex) DeckKnobYellow else Color.Gray, CircleShape)
+                                        .clickable { drawColorHex = hex; isEraser = false }
+                                )
+                            }
+                            item {
+                                Slider(value = drawStrokeWidth, onValueChange = { drawStrokeWidth = it }, valueRange = 4f..28f, modifier = Modifier.width(120.dp))
+                            }
+                        }
                     }
-                )
+                }
+            }
+
+            // FILTERS & ADJUSTMENTS BAR
+            AnimatedVisibility(
+                visible = showFiltersStrip || showAdjustments,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 122.dp)
+            ) {
+                Surface(color = Color.Black.copy(alpha = 0.85f), shape = RoundedCornerShape(16.dp), modifier = Modifier.padding(horizontal = 12.dp)) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        if (showFiltersStrip) {
+                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StoryFilter.entries.forEach { f ->
+                                    val selected = draft.filterName == f.id
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { viewModel.updateActiveDraft { it.copy(filterName = f.id) } },
+                                        label = { Text(f.label, fontSize = 11.sp) }
+                                    )
+                                }
+                            }
+                        }
+                        if (showAdjustments) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Bright", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                                Slider(value = draft.brightness, onValueChange = { v -> viewModel.updateActiveDraft { it.copy(brightness = v) } }, valueRange = -0.4f..0.4f, modifier = Modifier.weight(1f))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Contr", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                                Slider(value = draft.contrast, onValueChange = { v -> viewModel.updateActiveDraft { it.copy(contrast = v) } }, valueRange = 0.5f..1.8f, modifier = Modifier.weight(1f))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sat", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.width(50.dp))
+                                Slider(value = draft.saturation, onValueChange = { v -> viewModel.updateActiveDraft { it.copy(saturation = v) } }, valueRange = 0f..2f, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // BOTTOM CREATIVE DOCK & PUBLISH BAR
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color(0xFF09090B))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                viewModel.errorMessage?.let { err ->
+                    Text(err, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    item { StudioToolChip(Icons.Default.TextFields, "Text") { showTextEditor = true } }
+                    item { StudioToolChip(Icons.Default.Brush, "Draw") { isDrawingMode = !isDrawingMode } }
+                    item { StudioToolChip(Icons.Default.AutoAwesome, "Stickers") { showStickerPicker = true } }
+                    item { StudioToolChip(Icons.Default.MusicNote, "Music") { showMusicPicker = true } }
+                    item { StudioToolChip(Icons.Default.FilterVintage, "Filters") { showFiltersStrip = !showFiltersStrip; showAdjustments = false } }
+                    item { StudioToolChip(Icons.Default.Tune, "Adjust") { showAdjustments = !showAdjustments; showFiltersStrip = false } }
+                    if (draft.mediaType == "video") {
+                        item {
+                            StudioToolChip(Icons.Default.Loop, if (draft.isBoomerang) "Boomerang ON" else "Boomerang") {
+                                viewModel.updateActiveDraft { it.copy(isBoomerang = !it.isBoomerang) }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { viewModel.submitStory() },
+                    enabled = !viewModel.isUploading,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = DeckKnobYellow, contentColor = Color.Black)
+                ) {
+                    if (viewModel.isUploading) {
+                        CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Publishing...", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Share Story (${viewModel.slideDrafts.size})", fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    }
+                }
             }
         }
     }
+
+    if (showTextEditor) {
+        StoryTextEditorSheet(
+            onAddText = { viewModel.addTextLayer(it) },
+            onDismiss = { showTextEditor = false }
+        )
+    }
+
+    if (showStickerPicker) {
+        StoryStickerPickerSheet(
+            viewModel = viewModel,
+            onAddSticker = { viewModel.addSticker(it) },
+            onDismiss = { showStickerPicker = false }
+        )
+    }
+
+    if (showAudienceSheet) {
+        StoryAudienceSheet(
+            viewModel = viewModel,
+            onManageCloseFriends = { showAudienceSheet = false; showCloseFriends = true },
+            onDismiss = { showAudienceSheet = false }
+        )
+    }
+
+    if (showCloseFriends) {
+        CloseFriendsSheet(viewModel = viewModel, onDismiss = { showCloseFriends = false })
+    }
+
+    if (showMusicPicker) {
+        MusicPickerSheet(
+            onTrackSelected = { track: MusicDto ->
+                viewModel.updateActiveDraft { d ->
+                    val hasMusicSticker = d.stickers.any { it.type == StoryStickerType.MUSIC.wireValue }
+                    val updatedStickers = if (hasMusicSticker) d.stickers else {
+                        d.stickers + StorySticker(
+                            type = StoryStickerType.MUSIC.wireValue,
+                            label = "${track.title} • ${track.artist}"
+                        )
+                    }
+                    d.copy(music = track, stickers = updatedStickers)
+                }
+                showMusicPicker = false
+            },
+            onDismiss = { showMusicPicker = false }
+        )
+    }
 }
 
+@Composable
+private fun StudioToolChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = Color(0xFF18181B),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = label, tint = DeckKnobYellow, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}

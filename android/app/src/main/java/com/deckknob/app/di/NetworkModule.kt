@@ -3,6 +3,7 @@ package com.deckknob.app.di
 import com.deckknob.app.BuildConfig
 import com.deckknob.app.network.AuthApi
 import com.deckknob.app.network.AuthInterceptor
+import com.deckknob.app.network.MusicStudioApi
 import com.google.gson.Gson
 import dagger.Module
 import dagger.Provides
@@ -58,5 +59,11 @@ object NetworkModule {
     @Singleton
     fun provideAuthApi(retrofit: Retrofit): AuthApi {
         return retrofit.create(AuthApi::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideMusicStudioApi(retrofit: Retrofit): MusicStudioApi {
+        return retrofit.create(MusicStudioApi::class.java)
     }
 }

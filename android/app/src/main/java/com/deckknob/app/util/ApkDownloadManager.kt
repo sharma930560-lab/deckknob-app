@@ -35,20 +35,23 @@ class ApkDownloadManager @Inject constructor(
         expectedSha256: String = "",
         expectedVersionCode: Int = 0
     ): Flow<DownloadProgress> = flow {
-        if (downloadUrl.isBlank()) {
-            emit(DownloadProgress(state = DownloadState.FAILED, errorMessage = "Invalid download URL."))
+        val trimmedUrl = downloadUrl.trim()
+        if (!trimmedUrl.startsWith("https://", ignoreCase = true) || trimmedUrl.length <= "https://".length) {
+            emit(DownloadProgress(state = DownloadState.FAILED, errorMessage = "Update URL must use HTTPS."))
             return@flow
         }
 
         emit(DownloadProgress(state = DownloadState.DOWNLOADING, percentage = 0))
 
         val updatesDir = File(context.cacheDir, "updates").apply { if (!exists()) mkdirs() }
+        val partFile = File(updatesDir, "deckknob-update.apk.part")
         val targetFile = File(updatesDir, "deckknob-update.apk")
+        if (partFile.exists()) partFile.delete()
         if (targetFile.exists()) targetFile.delete()
 
         try {
             val request = Request.Builder()
-                .url(downloadUrl)
+                .url(trimmedUrl)
                 .header("User-Agent", "DECKKNOB-Android/${BuildConfig.VERSION_NAME}")
                 .build()
 
@@ -65,10 +68,26 @@ class ApkDownloadManager @Inject constructor(
             }
 
             val totalBytes = body.contentLength()
+            val availableBytes = try {
+                android.os.StatFs(updatesDir.absolutePath).availableBytes
+            } catch (_: Exception) {
+                Long.MAX_VALUE
+            }
+            val requiredBytes = if (totalBytes > 0) totalBytes + (10L * 1024L * 1024L) else (20L * 1024L * 1024L)
+            if (availableBytes < requiredBytes) {
+                emit(
+                    DownloadProgress(
+                        state = DownloadState.FAILED,
+                        errorMessage = "Insufficient storage space to download update. Free up space and retry."
+                    )
+                )
+                return@flow
+            }
+
             var bytesDownloaded = 0L
 
             body.byteStream().use { input ->
-                FileOutputStream(targetFile).use { output ->
+                FileOutputStream(partFile).use { output ->
                     val buffer = ByteArray(8192)
                     var read: Int
                     var lastEmittedPercent = -1
@@ -94,6 +113,22 @@ class ApkDownloadManager @Inject constructor(
                 }
             }
 
+            if (totalBytes > 0 && bytesDownloaded != totalBytes) {
+                partFile.delete()
+                emit(
+                    DownloadProgress(
+                        state = DownloadState.FAILED,
+                        errorMessage = "Download was interrupted or truncated ($bytesDownloaded/$totalBytes bytes). Please retry."
+                    )
+                )
+                return@flow
+            }
+
+            if (!partFile.renameTo(targetFile)) {
+                partFile.copyTo(targetFile, overwrite = true)
+                partFile.delete()
+            }
+
             // Step 2: Verification
             emit(DownloadProgress(state = DownloadState.VERIFYING, percentage = 100))
 
@@ -101,7 +136,8 @@ class ApkDownloadManager @Inject constructor(
                 context = context,
                 apkFile = targetFile,
                 expectedSha256 = expectedSha256,
-                installedVersionCode = BuildConfig.VERSION_CODE
+                installedVersionCode = ApkSecurityVerifier.getInstalledVersionCode(context),
+                expectedVersionCode = expectedVersionCode
             )
 
             when (verification) {
@@ -126,6 +162,7 @@ class ApkDownloadManager @Inject constructor(
                 }
             }
         } catch (e: Exception) {
+            partFile.delete()
             targetFile.delete()
             emit(
                 DownloadProgress(

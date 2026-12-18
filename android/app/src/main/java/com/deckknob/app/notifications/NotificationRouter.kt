@@ -9,6 +9,8 @@ enum class NotificationType(val wireValue: String) {
     POST_LIKE("post_like"),
     POST_COMMENT("post_comment"),
     EVENT_UPDATE("event_update"),
+    STORY_MENTION("story_mention"),
+    STORY_REPLY("story_reply"),
     UNKNOWN("unknown");
 
     companion object {
@@ -20,6 +22,8 @@ enum class NotificationType(val wireValue: String) {
                 "post_like", "like" -> POST_LIKE
                 "post_comment", "comment" -> POST_COMMENT
                 "event_update", "event", "event_rsvp", "event_invite" -> EVENT_UPDATE
+                "story_mention" -> STORY_MENTION
+                "story_reply" -> STORY_REPLY
                 else -> UNKNOWN
             }
         }
@@ -48,6 +52,7 @@ sealed class NotificationDestination {
     data class UserProfile(val uid: String) : NotificationDestination()
     data class PostContext(val postId: String) : NotificationDestination()
     data class EventDetails(val eventId: String) : NotificationDestination()
+    data class StoryDetails(val storyId: String) : NotificationDestination()
     object FallbackFeed : NotificationDestination()
 }
 
@@ -89,6 +94,8 @@ object NotificationRouter {
                 NotificationType.POST_LIKE -> "New Like"
                 NotificationType.POST_COMMENT -> "New Comment"
                 NotificationType.EVENT_UPDATE -> "Event Update"
+                NotificationType.STORY_MENTION -> "Story Mention"
+                NotificationType.STORY_REPLY -> "Story Reply"
                 NotificationType.UNKNOWN -> "DECKKNOB"
             }
         }
@@ -99,6 +106,7 @@ object NotificationRouter {
         val groupId = (data["groupId"] ?: "").trim()
         val eventId = (data["eventId"] ?: "").trim()
         val postId = (data["postId"] ?: "").trim()
+        val storyId = (data["storyId"] ?: "").trim()
         val senderId = (data["senderId"] ?: data["fromUid"] ?: "").trim()
         val recipientId = (data["recipientId"] ?: data["targetUid"] ?: "").trim()
         val targetId = (data["targetId"] ?: data["referenceId"] ?: "")
@@ -110,6 +118,7 @@ object NotificationRouter {
                     NotificationType.NEW_FOLLOWER -> senderId
                     NotificationType.POST_LIKE, NotificationType.POST_COMMENT -> postId
                     NotificationType.EVENT_UPDATE -> eventId
+                    NotificationType.STORY_MENTION, NotificationType.STORY_REPLY -> storyId.ifBlank { senderId }
                     NotificationType.UNKNOWN -> ""
                 }
             }
@@ -229,6 +238,14 @@ object NotificationRouter {
                 val eId = payload.eventId.ifBlank { payload.targetId }
                 if (isValidId(eId)) {
                     NotificationDestination.EventDetails(eventId = eId)
+                } else {
+                    NotificationDestination.FallbackFeed
+                }
+            }
+            NotificationType.STORY_MENTION, NotificationType.STORY_REPLY -> {
+                val sId = payload.targetId
+                if (isValidId(sId)) {
+                    NotificationDestination.StoryDetails(storyId = sId)
                 } else {
                     NotificationDestination.FallbackFeed
                 }

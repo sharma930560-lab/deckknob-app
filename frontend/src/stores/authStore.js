@@ -192,4 +192,8 @@ const authStore = create((set, get) => ({
   },
 }));
 
+if (typeof window !== 'undefined') {
+  window.__authStore = authStore;
+}
+
 export default authStore;

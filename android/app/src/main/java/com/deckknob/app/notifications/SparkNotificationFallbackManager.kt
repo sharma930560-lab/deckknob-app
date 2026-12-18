@@ -252,7 +252,9 @@ class SparkNotificationFallbackManager @Inject constructor(
                 NotificationType.EVENT_UPDATE -> user.notifyEvents
                 NotificationType.NEW_FOLLOWER,
                 NotificationType.POST_LIKE,
-                NotificationType.POST_COMMENT -> user.notifyActivity
+                NotificationType.POST_COMMENT,
+                NotificationType.STORY_MENTION,
+                NotificationType.STORY_REPLY -> user.notifyActivity
                 NotificationType.UNKNOWN -> true
             }
         }

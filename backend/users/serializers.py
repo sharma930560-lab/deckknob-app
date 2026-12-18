@@ -30,6 +30,13 @@ class UserSerializer(serializers.ModelSerializer):
             return obj.followers.filter(follower=request.user).exists()
         return False
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get('request')
+        if not request or not request.user.is_authenticated or request.user != instance:
+            data.pop('email', None)
+        return data
+
 class FollowSerializer(serializers.ModelSerializer):
     class Meta:
         model = Follow

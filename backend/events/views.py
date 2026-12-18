@@ -4,6 +4,7 @@ from rest_framework.views import APIView
 from .models import Event, EventRSVP
 from .serializers import EventSerializer
 
+from django.db.models import Q
 from django.utils import timezone
 from datetime import timedelta
 
@@ -13,10 +14,13 @@ class EventListCreateView(generics.ListCreateAPIView):
     permission_classes = (permissions.IsAuthenticatedOrReadOnly,)
 
     def get_queryset(self):
-        queryset = Event.objects.all()
+        now = timezone.now()
+        if self.request.user and self.request.user.is_authenticated:
+            queryset = Event.objects.filter(Q(date_time__gte=now) | Q(user=self.request.user))
+        else:
+            queryset = Event.objects.filter(date_time__gte=now)
         today_only = self.request.query_params.get('today', None)
         if today_only == 'true':
-            now = timezone.now()
             today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
             today_end = today_start + timedelta(days=1)
             queryset = queryset.filter(date_time__range=(today_start, today_end))
@@ -24,9 +28,14 @@ class EventListCreateView(generics.ListCreateAPIView):
 
 
 class EventDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Event.objects.all()
     serializer_class = EventSerializer
     permission_classes = (permissions.IsAuthenticatedOrReadOnly,)
+
+    def get_queryset(self):
+        now = timezone.now()
+        if self.request.user and self.request.user.is_authenticated:
+            return Event.objects.filter(Q(date_time__gte=now) | Q(user=self.request.user))
+        return Event.objects.filter(date_time__gte=now)
 
     def perform_update(self, serializer):
         if self.get_object().user != self.request.user:

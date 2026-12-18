@@ -42,7 +42,9 @@ data class DemoTrackDto(
     val size: Long = 0L,
     val order: Int = 0,
     val bpm: Int? = null,
-    val key: String? = null
+    val key: String? = null,
+    val allowDownload: Boolean = false,
+    val isProxyTrack: Boolean = false
 )
 
 data class DemoPlaylistDto(

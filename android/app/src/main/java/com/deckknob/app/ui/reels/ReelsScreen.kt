@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -27,20 +29,29 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.outlined.Whatshot
+import com.deckknob.app.ui.components.CommentGifAttachment
+import com.deckknob.app.ui.components.CommentInputWithGifBar
 import com.deckknob.app.ui.components.FireReactionOverlay
 import com.deckknob.app.util.DeckKnobLogger
 import com.deckknob.app.ui.components.HashtagText
 import com.deckknob.app.ui.components.MusicPickerSheet
+import com.deckknob.app.ui.components.instaBounceClickable
+import com.deckknob.app.ui.components.rememberInstaToggleScale
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -199,11 +210,22 @@ fun KlypItem(
 
     val exoPlayer = remember(reel.displayMediaUrl) {
         if (reel.displayMediaUrl.isNotBlank()) {
-            ExoPlayer.Builder(context).build().apply {
+            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1500, 8000, 400, 1000)
+                .build()
+            val prepareStartMs = android.os.SystemClock.elapsedRealtime()
+            ExoPlayer.Builder(context)
+                .setLoadControl(loadControl)
+                .build().apply {
                 try {
                     setMediaItem(MediaItem.fromUri(reel.displayMediaUrl))
                     repeatMode = Player.REPEAT_MODE_ONE
                     addListener(object : Player.Listener {
+                        override fun onRenderedFirstFrame() {
+                            val ttffMs = android.os.SystemClock.elapsedRealtime() - prepareStartMs
+                            DeckKnobLogger.i(DeckKnobLogger.Tag.MEDIA, "[KLYPS_PERF] first_frame_ms=$ttffMs reel=${reel.id}")
+                        }
+
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                             DeckKnobLogger.w(DeckKnobLogger.Tag.MEDIA, "ExoPlayer playback error for ${reel.id}: ${error.message}", error)
                         }
@@ -214,6 +236,30 @@ fun KlypItem(
                 }
             }
         } else null
+    }
+
+    // Pause ExoPlayer on app background / resume on foreground
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer, isCurrentPage, manualPaused) {
+        val observer = LifecycleEventObserver { _, event ->
+            val player = exoPlayer ?: return@LifecycleEventObserver
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    player.playWhenReady = false
+                    player.pause()
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    if (isCurrentPage && !manualPaused) {
+                        player.playWhenReady = true
+                    }
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     // Playback sync with active page & sound
@@ -363,6 +409,7 @@ fun KlypItem(
                 icon = if (reel.isLiked) Icons.Filled.Whatshot else Icons.Outlined.Whatshot,
                 label = formatCount(reel.likesCount),
                 tint = if (reel.isLiked) DeckKnobYellow else Color.White,
+                isActive = reel.isLiked,
                 onClick = { viewModel.toggleLike(reel) }
             )
 
@@ -387,6 +434,7 @@ fun KlypItem(
                 icon = if (reel.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
                 label = "Save",
                 tint = if (reel.isBookmarked) DeckKnobYellow else Color.White,
+                isActive = reel.isBookmarked,
                 onClick = { viewModel.toggleBookmark(reel) }
             )
 
@@ -520,28 +568,57 @@ fun ActionRailItem(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     tint: Color,
+    isActive: Boolean = false,
     onClick: () -> Unit
 ) {
+    val toggleScale = rememberInstaToggleScale(isActive)
+    val auraAlpha by animateFloatAsState(
+        targetValue = if (isActive) 0.5f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "RailAuraAlpha"
+    )
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null
-        ) { onClick() }
+        modifier = Modifier.instaBounceClickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.5f))
-                .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape),
+                .border(
+                    width = 1.dp,
+                    color = if (isActive) DeckKnobYellow.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.12f),
+                    shape = CircleShape
+                ),
             contentAlignment = Alignment.Center
         ) {
+            if (auraAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .alpha(auraAlpha)
+                        .scale(toggleScale)
+                        .background(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    DeckKnobYellow.copy(alpha = 0.55f),
+                                    Color(0xFFFF9100).copy(alpha = 0.25f),
+                                    Color.Transparent
+                                )
+                            ),
+                            shape = CircleShape
+                        )
+                )
+            }
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .scale(toggleScale)
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
@@ -626,49 +703,15 @@ fun KlypCommentsSheet(
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
 
-            // Add Comment Input
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = viewModel.newCommentText,
-                    onValueChange = { viewModel.newCommentText = it },
-                    placeholder = { Text("Add a comment...", color = Color.Gray, fontSize = 13.sp) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = DeckKnobYellow,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    maxLines = 3
-                )
-
-                IconButton(
-                    onClick = { viewModel.sendComment() },
-                    enabled = viewModel.newCommentText.isNotBlank() && !viewModel.isSubmittingComment,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(if (viewModel.newCommentText.isNotBlank()) DeckKnobYellow else Color.White.copy(alpha = 0.1f))
-                ) {
-                    if (viewModel.isSubmittingComment) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DeckKnobBlack)
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send",
-                            tint = if (viewModel.newCommentText.isNotBlank()) DeckKnobBlack else Color.Gray,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
+            // Add Comment Input with Gboard GIF support
+            CommentInputWithGifBar(
+                text = viewModel.newCommentText,
+                onTextChange = { viewModel.newCommentText = it },
+                selectedGifUri = viewModel.newCommentGifUri,
+                onGifSelected = { viewModel.newCommentGifUri = it },
+                isSubmitting = viewModel.isSubmittingComment,
+                onSend = { viewModel.sendComment() }
+            )
         }
     }
 }
@@ -724,12 +767,15 @@ fun CommentRow(comment: ReelCommentDto) {
                 )
             }
             Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = comment.text,
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = 13.sp,
-                lineHeight = 17.sp
-            )
+            if (comment.text.isNotBlank()) {
+                Text(
+                    text = comment.text,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 13.sp,
+                    lineHeight = 17.sp
+                )
+            }
+            CommentGifAttachment(gifUrl = comment.gifUrl)
         }
     }
 }

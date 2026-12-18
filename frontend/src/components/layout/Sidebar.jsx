@@ -1,11 +1,13 @@
 import { Link, useLocation } from 'react-router-dom';
 import IconsaxAnimated from '../icons/IconsaxAnimated';
+import authStore from '../../stores/authStore';
 
 const navItems = [
   { to: '/feed', label: 'Home', icon: 'home' },
   { to: '/explore', label: 'Explore', icon: 'search' },
   { to: '/events', label: 'Events', icon: 'calendar' },
   { to: '/klyps', label: 'Klyps', icon: 'reel' },
+  { to: '/dj-course', label: 'DJ Course', icon: 'disc' },
   { to: '/messages', label: 'Messages', icon: 'message' },
   { to: '/profile/me', label: 'Profile', icon: 'user' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
@@ -13,6 +15,8 @@ const navItems = [
 
 export default function Sidebar({ onCreateClick }) {
   const { pathname } = useLocation();
+  const { user } = authStore();
+  const isAdmin = user?.isAdmin === true || user?.role === 'admin';
 
   return (
     <nav className="hidden lg:flex sticky top-0 h-screen w-24 xl:w-72 shrink-0 flex-col justify-between border-r border-white/[0.08] bg-[#09090B]/80 px-4 py-6 backdrop-blur-xl">
@@ -39,6 +43,19 @@ export default function Sidebar({ onCreateClick }) {
               </Link>
             );
           })}
+
+          {isAdmin && (
+            <Link
+              to="/admin/admissions"
+              className={`group flex items-center gap-4 rounded-2xl px-4 py-3 transition-all duration-300 ${
+                pathname === '/admin/admissions' ? 'bg-[#DFE104] text-black' : 'text-zinc-400 hover:bg-white/[0.06] hover:text-white'
+              }`}
+              aria-label="Admissions Admin"
+            >
+              <IconsaxAnimated name="security" size={24} filled={pathname === '/admin/admissions'} />
+              <span className="hidden text-sm font-bold uppercase tracking-[0.12em] xl:block">Admissions</span>
+            </Link>
+          )}
 
           <button
             onClick={onCreateClick}

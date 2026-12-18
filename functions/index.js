@@ -1,6 +1,9 @@
+const crypto = require('crypto');
 const admin = require('firebase-admin');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { onDocumentCreated, onDocumentUpdated } = require('firebase-functions/v2/firestore');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 const logger = require('firebase-functions/logger');
 const { FieldValue } = require('firebase-admin/firestore');
 
@@ -316,64 +319,68 @@ async function sendPushToUsers({
   let totalFailed = 0;
   let totalCleaned = 0;
 
-  for (const recipientUid of uniqueRecipients) {
-    if (checkBlock && excludeUid) {
-      const blocked = await isBlockedEitherWay(excludeUid, recipientUid, firestore);
-      if (blocked) continue;
-    }
-
-    const userSnap = await firestore.collection('users').doc(recipientUid).get();
-    if (!userSnap.exists) continue;
-    const userData = userSnap.data() || {};
-
-    if (userData.notifyPush === false) continue;
-    if (preferenceKey && userData[preferenceKey] === false) continue;
-
-    const tokens = extractUserTokens(userData);
-    if (!tokens.length) continue;
-
-    const data = createDataForRecipient(recipientUid);
-    const badTokens = [];
-
-    for (let i = 0; i < tokens.length; i += MAX_MULTICAST_BATCH) {
-      const batchTokens = tokens.slice(i, i + MAX_MULTICAST_BATCH);
-      try {
-        const response = await messagingClient.sendEachForMulticast({
-          tokens: batchTokens,
-          data,
-          android: {
-            priority: data.type === 'direct_message' || data.type === 'group_message' ? 'high' : 'normal'
-          }
-        });
-
-        totalSent += response.successCount;
-        totalFailed += response.failureCount;
-
-        response.responses.forEach((res, idx) => {
-          if (!res.success && res.error) {
-            if (INVALID_TOKEN_CODES.has(res.error.code)) {
-              badTokens.push(batchTokens[idx]);
-            } else {
-              logger.warn('FCM send partial failure', {
-                type: data.type,
-                errorCode: res.error.code
-              });
-            }
-          }
-        });
-      } catch (err) {
-        totalFailed += batchTokens.length;
-        logger.error('FCM multicast batch error', {
-          type: data.type,
-          errorCode: err?.code || 'unknown'
-        });
+  const USER_FETCH_CHUNK = 25;
+  for (let i = 0; i < uniqueRecipients.length; i += USER_FETCH_CHUNK) {
+    const chunk = uniqueRecipients.slice(i, i + USER_FETCH_CHUNK);
+    await Promise.all(chunk.map(async (recipientUid) => {
+      if (checkBlock && excludeUid) {
+        const blocked = await isBlockedEitherWay(excludeUid, recipientUid, firestore);
+        if (blocked) return;
       }
-    }
 
-    if (badTokens.length > 0) {
-      await removeInvalidTokens(recipientUid, badTokens, firestore);
-      totalCleaned += badTokens.length;
-    }
+      const userSnap = await firestore.collection('users').doc(recipientUid).get();
+      if (!userSnap.exists) return;
+      const userData = userSnap.data() || {};
+
+      if (userData.notifyPush === false) return;
+      if (preferenceKey && userData[preferenceKey] === false) return;
+
+      const tokens = extractUserTokens(userData);
+      if (!tokens.length) return;
+
+      const data = createDataForRecipient(recipientUid);
+      const badTokens = [];
+
+      for (let j = 0; j < tokens.length; j += MAX_MULTICAST_BATCH) {
+        const batchTokens = tokens.slice(j, j + MAX_MULTICAST_BATCH);
+        try {
+          const response = await messagingClient.sendEachForMulticast({
+            tokens: batchTokens,
+            data,
+            android: {
+              priority: data.type === 'direct_message' || data.type === 'group_message' ? 'high' : 'normal'
+            }
+          });
+
+          totalSent += response.successCount;
+          totalFailed += response.failureCount;
+
+          response.responses.forEach((res, idx) => {
+            if (!res.success && res.error) {
+              if (INVALID_TOKEN_CODES.has(res.error.code)) {
+                badTokens.push(batchTokens[idx]);
+              } else {
+                logger.warn('FCM send partial failure', {
+                  type: data.type,
+                  errorCode: res.error.code
+                });
+              }
+            }
+          });
+        } catch (err) {
+          totalFailed += batchTokens.length;
+          logger.error('FCM multicast batch error', {
+            type: data.type,
+            errorCode: err?.code || 'unknown'
+          });
+        }
+      }
+
+      if (badTokens.length > 0) {
+        await removeInvalidTokens(recipientUid, badTokens, firestore);
+        totalCleaned += badTokens.length;
+      }
+    }));
   }
 
   logger.info('FCM dispatch summary', {
@@ -386,6 +393,27 @@ async function sendPushToUsers({
   return { sent: totalSent, failed: totalFailed, cleaned: totalCleaned };
 }
 
+function formatChatMessagePreview(msg = {}) {
+  const messageType = safeString(msg.messageType, 'text').toLowerCase();
+  const expiryMode = safeString(msg.expiryMode, 'none').toLowerCase();
+  const text = safeString(msg.text);
+  const caption = safeString(msg.caption);
+
+  if (expiryMode === 'view_once' || expiryMode === 'after_open' || expiryMode === 'after_send') {
+    return messageType === 'video' ? 'Sent a disappearing video' : 'Sent a disappearing photo';
+  }
+  if (messageType === 'image') {
+    return caption ? `Photo: ${clampText(caption, 120)}` : 'Sent a photo';
+  }
+  if (messageType === 'video') {
+    return caption ? `Video: ${clampText(caption, 120)}` : 'Sent a video';
+  }
+  if (messageType === 'gif') {
+    return caption ? `GIF: ${clampText(caption, 120)}` : 'Sent a GIF';
+  }
+  return clampText(text, 140);
+}
+
 /**
  * 1. Direct & Group Messages
  */
@@ -396,13 +424,17 @@ exports.onChatMessageCreated = onDocumentCreated('chats/{chatId}/messages/{messa
   const { chatId, messageId } = event.params;
   const msg = snap.data() || {};
   const senderId = safeString(msg.senderId);
-  const text = safeString(msg.text);
-  if (!senderId || !text) return;
+  const preview = formatChatMessagePreview(msg);
+  if (!senderId || !preview) return;
 
   const chatSnap = await db.collection('chats').doc(chatId).get();
   if (!chatSnap.exists) return;
   const chat = chatSnap.data() || {};
-  const participants = Array.isArray(chat.participants) ? chat.participants : [];
+  let participants = Array.isArray(chat.participants) ? chat.participants : [];
+  if (chat.type === 'group' && participants.length === 0) {
+    const membersSnap = await db.collection('chats').doc(chatId).collection('members').select().get();
+    participants = membersSnap.docs.map((d) => d.id);
+  }
   if (!participants.includes(senderId)) return;
 
   let senderName = safeString(msg.senderName);
@@ -417,7 +449,6 @@ exports.onChatMessageCreated = onDocumentCreated('chats/{chatId}/messages/{messa
 
   const isGroup = chat.type === 'group';
   const groupName = safeString(chat.name, 'Group Chat');
-  const preview = clampText(text, 140);
   const dedupKey = buildDedupKey('chat_msg', event.id, `${chatId}_${messageId}`);
 
   await executeWithDedup(dedupKey, () =>
@@ -609,6 +640,459 @@ exports.onEventUpdated = onDocumentUpdated('events/{eventId}', async (event) => 
   );
 });
 
+/**
+ * Generates an official Cloudinary SHA-1 upload signature using sorted parameters.
+ */
+function generateCloudinarySignature(params = {}, apiSecret) {
+  const secret = safeString(apiSecret);
+  if (!secret) throw new Error('CLOUDINARY_API_SECRET is required for signing');
+  const canonical = Object.keys(params)
+    .filter((k) => params[k] !== undefined && params[k] !== null && String(params[k]) !== '' && k !== 'file' && k !== 'api_key' && k !== 'resource_type')
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join('&');
+  return crypto.createHash('sha1').update(`${canonical}${secret}`).digest('hex');
+}
+
+/**
+ * Builds an official Cloudinary time-limited Private Download URL
+ * (`https://api.cloudinary.com/v1_1/<cloud>/<resource_type>/download`)
+ * where Cloudinary's API enforces `expires_at` server-side.
+ */
+function buildCloudinarySignedDeliveryUrl({
+  cloudName,
+  publicId,
+  resourceType = 'image',
+  deliveryType = 'private',
+  apiKey,
+  apiSecret,
+  expiresAtSec,
+  format = ''
+}) {
+  const secret = safeString(apiSecret);
+  const key = safeString(apiKey);
+  if (!secret || !key || !cloudName || !publicId) return '';
+  const cleanId = safeString(publicId).replace(/^\/+/, '');
+  const timestamp = Math.floor(Date.now() / 1000);
+  const exp = Number(expiresAtSec) || (timestamp + 60);
+  const params = {
+    expires_at: exp,
+    public_id: cleanId,
+    timestamp,
+    type: deliveryType
+  };
+  if (format) params.format = format;
+  const signature = generateCloudinarySignature(params, secret);
+  const qs = new URLSearchParams({
+    public_id: cleanId,
+    type: deliveryType,
+    expires_at: String(exp),
+    timestamp: String(timestamp),
+    api_key: key,
+    signature
+  });
+  if (format) qs.set('format', format);
+  return `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${encodeURIComponent(resourceType)}/download?${qs.toString()}`;
+}
+
+/**
+ * Idempotently deletes a Cloudinary asset via the official Upload Destroy API
+ * with `invalidate=true` to purge CDN edge caches.
+ */
+async function deleteCloudinaryAsset({
+  cloudName,
+  publicId,
+  resourceType = 'image',
+  apiKey,
+  apiSecret,
+  fetchImpl = global.fetch
+}) {
+  if (!cloudName || !publicId || !apiKey || !apiSecret) {
+    return { deleted: false, reason: 'missing_credentials_or_public_id' };
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = generateCloudinarySignature({ invalidate: 'true', public_id: publicId, timestamp }, apiSecret);
+  const body = new URLSearchParams({
+    public_id: publicId,
+    invalidate: 'true',
+    api_key: apiKey,
+    timestamp: String(timestamp),
+    signature
+  });
+  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${encodeURIComponent(resourceType)}/destroy`;
+  const resp = await fetchImpl(endpoint, { method: 'POST', body });
+  if (!resp.ok) {
+    throw new Error(`Cloudinary destroy HTTP ${resp.status}`);
+  }
+  const json = await resp.json();
+  const result = safeString(json?.result);
+  return { deleted: result === 'ok' || result === 'not found', result };
+}
+
+/**
+ * Trusted backend claim for disappearing (`view_once`, `after_open`, `after_send`) media.
+ * Reads confidential URL from `privateMedia/{mediaId}` (client-blocked) and enforces
+ * membership, expiry, and atomic one-time claim.
+ */
+async function claimDisappearingMediaCore({
+  groupId,
+  messageId,
+  mediaId,
+  requesterUid,
+  firestore = db,
+  nowMs = Date.now(),
+  cloudinaryConfig = {}
+}) {
+  const uid = safeString(requesterUid);
+  if (!uid) throw new HttpsError('unauthenticated', 'Authentication required');
+  if (!groupId || !messageId || !mediaId) {
+    throw new HttpsError('invalid-argument', 'Missing groupId, messageId, or mediaId');
+  }
+
+  const chatRef = firestore.collection('chats').doc(groupId);
+  const memberRef = chatRef.collection('members').doc(uid);
+  const msgRef = chatRef.collection('messages').doc(messageId);
+  const mediaRef = chatRef.collection('media').doc(mediaId);
+  const privateRef = chatRef.collection('privateMedia').doc(mediaId);
+
+  return firestore.runTransaction(async (tx) => {
+    const [chatSnap, memberSnap, msgSnap, mediaSnap, privateSnap] = await Promise.all([
+      tx.get(chatRef),
+      tx.get(memberRef),
+      tx.get(msgRef),
+      tx.get(mediaRef),
+      tx.get(privateRef)
+    ]);
+
+    if (!chatSnap.exists) throw new HttpsError('not-found', 'Group not found');
+    const chatData = chatSnap.data() || {};
+    const participants = Array.isArray(chatData.participants) ? chatData.participants : [];
+    if (!memberSnap.exists && !participants.includes(uid)) {
+      throw new HttpsError('permission-denied', 'Not a member of this group');
+    }
+    if (!msgSnap.exists || !mediaSnap.exists) {
+      throw new HttpsError('not-found', 'Media message no longer exists');
+    }
+
+    const msgData = msgSnap.data() || {};
+    const mediaData = mediaSnap.data() || {};
+    if (safeString(msgData.mediaId) && msgData.mediaId !== mediaId) {
+      throw new HttpsError('permission-denied', 'Media does not belong to message');
+    }
+
+    const expiryMode = safeString(msgData.expiryMode || mediaData.expiryMode, 'none');
+    const consumed = Boolean(msgData.consumed || mediaData.consumed);
+    const durationSec = Number(msgData.expiryDurationSeconds || mediaData.expiryDurationSeconds || 0);
+    const existingExpiryMs = msgData.expiresAt?.toMillis?.() ?? mediaData.expiresAt?.toMillis?.() ?? null;
+
+    if (expiryMode === 'view_once' && consumed) {
+      throw new HttpsError('failed-precondition', 'View-once media already consumed');
+    }
+    if ((expiryMode === 'after_open' || expiryMode === 'after_send') && existingExpiryMs !== null && nowMs >= existingExpiryMs) {
+      throw new HttpsError('failed-precondition', 'Disappearing media has expired');
+    }
+
+    const privateData = privateSnap.exists ? (privateSnap.data() || {}) : {};
+    const rawUrl = safeString(privateData.mediaUrl || mediaData.mediaUrl);
+    const publicId = safeString(privateData.cloudinaryPublicId || mediaData.cloudinaryPublicId);
+    const deliveryType = safeString(privateData.deliveryType || mediaData.deliveryType, 'upload');
+    const mediaType = safeString(mediaData.mediaType, 'image');
+
+    let deliveryUrl = rawUrl;
+    if (publicId && deliveryType !== 'upload' && cloudinaryConfig.apiKey && cloudinaryConfig.apiSecret && cloudinaryConfig.cloudName) {
+      const ttlSec = expiryMode === 'view_once' ? 60 : Math.min(Math.max(durationSec || 60, 30), 300);
+      deliveryUrl = buildCloudinarySignedDeliveryUrl({
+        cloudName: cloudinaryConfig.cloudName,
+        publicId,
+        resourceType: mediaType === 'video' ? 'video' : 'image',
+        deliveryType,
+        apiKey: cloudinaryConfig.apiKey,
+        apiSecret: cloudinaryConfig.apiSecret,
+        expiresAtSec: Math.floor(nowMs / 1000) + ttlSec
+      });
+    }
+    if (!deliveryUrl) {
+      throw new HttpsError('not-found', 'Media asset unavailable');
+    }
+
+    const openedBy = Array.isArray(msgData.openedByUids) ? [...msgData.openedByUids] : [];
+    if (!openedBy.includes(uid)) openedBy.push(uid);
+
+    const serverNow = admin.firestore.Timestamp.fromMillis(nowMs);
+    const msgUpdates = { openedByUids: openedBy };
+    const mediaUpdates = {};
+    if (!msgData.firstOpenedAt) {
+      msgUpdates.firstOpenedAt = serverNow;
+      mediaUpdates.firstOpenedAt = serverNow;
+    }
+    if (expiryMode === 'view_once') {
+      msgUpdates.consumed = true;
+      mediaUpdates.consumed = true;
+    } else if (expiryMode === 'after_open' && existingExpiryMs === null && durationSec > 0) {
+      const expTs = admin.firestore.Timestamp.fromMillis(nowMs + durationSec * 1000);
+      msgUpdates.expiresAt = expTs;
+      mediaUpdates.expiresAt = expTs;
+    }
+
+    tx.update(msgRef, msgUpdates);
+    if (Object.keys(mediaUpdates).length > 0) {
+      tx.update(mediaRef, mediaUpdates);
+    }
+
+    logger.info('Claimed disappearing media', { groupId, messageId, expiryMode });
+    return {
+      deliveryUrl,
+      expiryMode,
+      expiresAtMs: msgUpdates.expiresAt?.toMillis?.() ?? existingExpiryMs
+    };
+  });
+}
+
+/**
+ * Purges expired or consumed disappearing media metadata and physically deletes
+ * backing Cloudinary assets when Admin API credentials are configured (Blaze only).
+ */
+async function purgeExpiredGroupMediaCore({
+  firestore = db,
+  nowMs = Date.now(),
+  cloudinaryConfig = {},
+  fetchImpl = global.fetch,
+  batchLimit = 50
+}) {
+  const cutoffTs = admin.firestore.Timestamp.fromMillis(nowMs);
+  const expiredSnap = await firestore
+    .collectionGroup('media')
+    .where('expiresAt', '<=', cutoffTs)
+    .limit(batchLimit)
+    .get();
+
+  const consumedSnap = await firestore
+    .collectionGroup('media')
+    .where('expiryMode', '==', 'view_once')
+    .where('consumed', '==', true)
+    .limit(batchLimit)
+    .get();
+
+  const candidates = new Map();
+  for (const doc of [...expiredSnap.docs, ...consumedSnap.docs]) {
+    candidates.set(doc.ref.path, doc);
+  }
+
+  let purged = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const doc of candidates.values()) {
+    const data = doc.data() || {};
+    if (data.physicalDeletedAt) {
+      skipped++;
+      continue;
+    }
+    const expiryMode = safeString(data.expiryMode, 'none');
+    if (expiryMode === 'none') {
+      skipped++;
+      continue;
+    }
+
+    const groupRef = doc.ref.parent.parent;
+    if (!groupRef || safeString(data.groupId) !== groupRef.id) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      const publicId = safeString(data.cloudinaryPublicId);
+      const thumbPublicId = safeString(data.thumbnailPublicId);
+      const resourceType = safeString(data.mediaType) === 'video' ? 'video' : 'image';
+
+      if (publicId && cloudinaryConfig.apiKey && cloudinaryConfig.apiSecret && cloudinaryConfig.cloudName) {
+        await deleteCloudinaryAsset({
+          cloudName: cloudinaryConfig.cloudName,
+          publicId,
+          resourceType,
+          apiKey: cloudinaryConfig.apiKey,
+          apiSecret: cloudinaryConfig.apiSecret,
+          fetchImpl
+        });
+        if (thumbPublicId && thumbPublicId !== publicId) {
+          await deleteCloudinaryAsset({
+            cloudName: cloudinaryConfig.cloudName,
+            publicId: thumbPublicId,
+            resourceType: 'image',
+            apiKey: cloudinaryConfig.apiKey,
+            apiSecret: cloudinaryConfig.apiSecret,
+            fetchImpl
+          });
+        }
+      }
+
+      const batch = firestore.batch();
+      batch.delete(groupRef.collection('privateMedia').doc(doc.id));
+      batch.update(doc.ref, {
+        mediaUrl: '',
+        thumbnailUrl: '',
+        physicalDeletedAt: admin.firestore.Timestamp.fromMillis(nowMs)
+      });
+      await batch.commit();
+      purged++;
+    } catch (err) {
+      failed++;
+      logger.warn('Failed to purge expired group media', {
+        groupId: groupRef.id,
+        mediaId: doc.id,
+        error: err?.message || 'unknown'
+      });
+    }
+  }
+
+  return { scanned: candidates.size, purged, skipped, failed };
+}
+
+exports.claimDisappearingMedia = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  const { groupId, messageId, mediaId } = request.data || {};
+  return claimDisappearingMediaCore({
+    groupId: safeString(groupId),
+    messageId: safeString(messageId),
+    mediaId: safeString(mediaId),
+    requesterUid: uid,
+    cloudinaryConfig: {
+      cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+      apiKey: process.env.CLOUDINARY_API_KEY || '',
+      apiSecret: process.env.CLOUDINARY_API_SECRET || ''
+    }
+  });
+});
+
+exports.purgeExpiredGroupMedia = onSchedule('every 60 minutes', async () => {
+  const res = await purgeExpiredGroupMediaCore({
+    cloudinaryConfig: {
+      cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+      apiKey: process.env.CLOUDINARY_API_KEY || '',
+      apiSecret: process.env.CLOUDINARY_API_SECRET || ''
+    }
+  });
+  logger.info('Scheduled disappearing media purge finished', res);
+});
+
+/**
+ * Core handler for Story @mention notifications with permission, block,
+ * expiry, and idempotent deduplication checks.
+ */
+async function onStoryMentionCreatedCore({
+  storyId,
+  mentionId,
+  mentionData = {},
+  eventId = '',
+  firestore = db,
+  messagingClient = admin.messaging(),
+  nowMs = Date.now()
+}) {
+  const authorId = safeString(mentionData.authorId);
+  const mentionedUserId = safeString(mentionData.mentionedUserId);
+  if (!storyId || !mentionId || !authorId || !mentionedUserId || authorId === mentionedUserId) {
+    return { skipped: true, reason: 'invalid_ids' };
+  }
+
+  const storySnap = await firestore.collection('stories').doc(storyId).get();
+  if (!storySnap.exists) return { skipped: true, reason: 'story_missing' };
+  const story = storySnap.data() || {};
+  if (safeString(story.authorId) !== authorId) return { skipped: true, reason: 'author_mismatch' };
+  if (story.isArchived === true) return { skipped: true, reason: 'story_archived' };
+  const expMs = story.expiresAt?.toMillis?.() ?? null;
+  if (expMs !== null && nowMs >= expMs) return { skipped: true, reason: 'story_expired' };
+
+  const blocked = await isBlockedEitherWay(authorId, mentionedUserId, firestore);
+  if (blocked) return { skipped: true, reason: 'blocked' };
+
+  const hiddenFrom = Array.isArray(story.hiddenFrom) ? story.hiddenFrom : [];
+  if (hiddenFrom.includes(mentionedUserId)) {
+    return { skipped: true, reason: 'hidden_from_recipient' };
+  }
+
+  const creatorSnap = await firestore.collection('users').doc(authorId).get();
+  const creatorData = creatorSnap.exists ? (creatorSnap.data() || {}) : {};
+  const isAuthorPrivate = creatorData.is_private === true || creatorData.isPrivate === true;
+  const audience = safeString(story.audience, 'everyone');
+
+  if (audience === 'close_friends') {
+    const cfDoc = await firestore
+      .collection('users')
+      .doc(authorId)
+      .collection('closeFriends')
+      .doc(mentionedUserId)
+      .get();
+    if (!cfDoc.exists) return { skipped: true, reason: 'not_close_friend' };
+  } else if (audience === 'followers' || isAuthorPrivate) {
+    const followerDoc = await firestore
+      .collection('followers')
+      .doc(authorId)
+      .collection('userFollowers')
+      .doc(mentionedUserId)
+      .get();
+    if (!followerDoc.exists) return { skipped: true, reason: 'not_follower' };
+  }
+
+  const mentionedSnap = await firestore.collection('users').doc(mentionedUserId).get();
+  if (!mentionedSnap.exists) return { skipped: true, reason: 'user_missing' };
+  const mentionedUser = mentionedSnap.data() || {};
+  const perm = safeString(mentionedUser.storyMentionPermission, 'everyone');
+  if (perm === 'nobody') return { skipped: true, reason: 'mention_permission_nobody' };
+  if (perm === 'following') {
+    const followDoc = await firestore
+      .collection('following')
+      .doc(mentionedUserId)
+      .collection('userFollowing')
+      .doc(authorId)
+      .get();
+    if (!followDoc.exists) return { skipped: true, reason: 'mention_permission_not_following' };
+  }
+
+  let creatorName = safeString(story.authorUsername);
+  let creatorAvatar = safeString(story.authorAvatar);
+  if (!creatorName) {
+    creatorName = resolveDisplayName(creatorData);
+    creatorAvatar = safeString(creatorData.profile_pic || creatorData.profilePic);
+  }
+
+  const dedupKey = buildDedupKey('story_mention', eventId, `${storyId}_${mentionId}`);
+  return executeWithDedup(
+    dedupKey,
+    () =>
+      sendPushToUsers({
+        recipientUids: [mentionedUserId],
+        excludeUid: authorId,
+        preferenceKey: 'notifyActivity',
+        checkBlock: true,
+        firestore,
+        messagingClient,
+        createDataForRecipient: (recipientUid) =>
+          buildDataPayload({
+            notificationId: `story_mention_${storyId}_${mentionId}`,
+            type: 'story_mention',
+            title: 'Mentioned you in a Story',
+            body: `@${creatorName} mentioned you in their story`,
+            targetId: storyId,
+            senderId: authorId,
+            recipientId: recipientUid,
+            senderAvatar: creatorAvatar
+          })
+      }),
+    firestore
+  );
+}
+
+exports.onStoryMentionCreated = onDocumentCreated('stories/{storyId}/mentions/{mentionId}', async (event) => {
+  const { storyId, mentionId } = event.params;
+  const mentionData = event.data?.data() || {};
+  await onStoryMentionCreatedCore({
+    storyId,
+    mentionId,
+    mentionData,
+    eventId: event.id
+  });
+});
+
 exports._testables = {
   safeString,
   clampText,
@@ -626,5 +1110,12 @@ exports._testables = {
   isBlockedEitherWay,
   removeInvalidTokens,
   sendPushToUsers,
+  formatChatMessagePreview,
+  generateCloudinarySignature,
+  buildCloudinarySignedDeliveryUrl,
+  deleteCloudinaryAsset,
+  claimDisappearingMediaCore,
+  purgeExpiredGroupMediaCore,
+  onStoryMentionCreatedCore,
   INVALID_TOKEN_CODES
 };

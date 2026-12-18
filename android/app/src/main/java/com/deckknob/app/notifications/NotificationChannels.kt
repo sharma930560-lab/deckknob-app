@@ -18,7 +18,7 @@ object NotificationChannels {
         return when (type) {
             NotificationType.DIRECT_MESSAGE -> MESSAGES
             NotificationType.GROUP_MESSAGE -> GROUP_MESSAGES
-            NotificationType.NEW_FOLLOWER -> SOCIAL
+            NotificationType.NEW_FOLLOWER, NotificationType.STORY_MENTION, NotificationType.STORY_REPLY -> SOCIAL
             NotificationType.POST_LIKE, NotificationType.POST_COMMENT -> POSTS
             NotificationType.EVENT_UPDATE -> EVENTS
             NotificationType.UNKNOWN -> SOCIAL

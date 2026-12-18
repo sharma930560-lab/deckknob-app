@@ -79,7 +79,7 @@ class EventsViewModel @Inject constructor(
         viewModelScope.launch {
             isLoading = true
             error = null
-            val result = eventRepository.getEvents()
+            val result = eventRepository.getEvents(includeExpiredForOwner = true)
             result.onSuccess { events = it }
             result.onFailure { error = it.message }
             isLoading = false

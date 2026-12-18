@@ -1,5 +1,6 @@
 package com.deckknob.app.ui.chat
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,19 +10,38 @@ import com.deckknob.app.data.model.ChatDto
 import com.deckknob.app.data.model.ChatMessageDto
 import com.deckknob.app.data.model.UserDto
 import com.deckknob.app.data.repository.ChatRepository
+import com.deckknob.app.data.repository.GifItem
+import com.deckknob.app.data.repository.GifRepository
+import com.deckknob.app.data.repository.StorageRepository
 import com.deckknob.app.util.DeckKnobLogger
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import okhttp3.Call
+import java.util.UUID
 import javax.inject.Inject
+
+enum class MediaUploadState { IDLE, UPLOADING, FAILED }
+
+data class PendingMediaAttachment(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: Uri,
+    val isVideo: Boolean,
+    val progress: Int = 0,
+    val state: MediaUploadState = MediaUploadState.IDLE,
+    val errorMessage: String? = null
+)
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
-    private val chatRepository: ChatRepository
+    private val chatRepository: ChatRepository,
+    private val storageRepository: StorageRepository,
+    private val gifRepository: GifRepository
 ) : ViewModel() {
 
     var recipientUser by mutableStateOf<UserDto?>(null)
@@ -50,6 +70,26 @@ class ChatViewModel @Inject constructor(
     val userChats: StateFlow<List<ChatDto>> = _userChats.asStateFlow()
 
     val participantProfiles: StateFlow<Map<String, UserDto>> = chatRepository.profileCache
+
+    // Media Attachment & Expiry Composer State
+    var pendingAttachments by mutableStateOf<List<PendingMediaAttachment>>(emptyList())
+        private set
+    var selectedExpiryOption by mutableStateOf(ExpiryOption.NONE)
+    var isUploadingMedia by mutableStateOf(false)
+        private set
+    private var activeUploadCall: Call? = null
+    private var uploadJob: Job? = null
+
+    // GIF Picker State
+    var showGifPicker by mutableStateOf(false)
+    var gifQuery by mutableStateOf("")
+    var gifResults by mutableStateOf<List<GifItem>>(emptyList())
+        private set
+    var isLoadingGifs by mutableStateOf(false)
+        private set
+    var gifErrorMessage by mutableStateOf<String?>(null)
+        private set
+    private var gifSearchJob: Job? = null
 
     private var chatObserverJob: Job? = null
     private var messagesObserverJob: Job? = null
@@ -230,6 +270,190 @@ class ChatViewModel @Inject constructor(
                     }
                 }
                 _userChats.value = enrichedChats
+            }
+        }
+    }
+
+    fun addSelectedMedia(uris: List<Uri>, isVideo: Boolean) {
+        if (uris.isEmpty()) return
+        val newItems = uris.map { uri -> PendingMediaAttachment(uri = uri, isVideo = isVideo) }
+        pendingAttachments = pendingAttachments + newItems
+    }
+
+    fun removePendingMedia(id: String) {
+        pendingAttachments = pendingAttachments.filterNot { it.id == id }
+    }
+
+    fun clearPendingMedia() {
+        cancelCurrentUpload()
+        pendingAttachments = emptyList()
+        selectedExpiryOption = ExpiryOption.NONE
+    }
+
+    fun cancelCurrentUpload() {
+        runCatching { activeUploadCall?.cancel() }
+        activeUploadCall = null
+        uploadJob?.cancel()
+        uploadJob = null
+        isUploadingMedia = false
+        pendingAttachments = pendingAttachments.map {
+            if (it.state == MediaUploadState.UPLOADING) {
+                it.copy(state = MediaUploadState.IDLE, progress = 0)
+            } else it
+        }
+    }
+
+    fun sendMediaOrText() {
+        if (pendingAttachments.isNotEmpty()) {
+            uploadAndSendPendingMedia()
+        } else {
+            sendMessage()
+        }
+    }
+
+    fun uploadAndSendPendingMedia() {
+        val groupId = currentChatId ?: return
+        if (pendingAttachments.isEmpty() || isUploadingMedia) return
+
+        val caption = messageInput.trim()
+        val expiry = selectedExpiryOption
+
+        uploadJob = viewModelScope.launch {
+            isUploadingMedia = true
+            errorMessage = null
+
+            val snapshot = pendingAttachments
+            var allSucceeded = true
+            for (item in snapshot) {
+                pendingAttachments = pendingAttachments.map {
+                    if (it.id == item.id) it.copy(state = MediaUploadState.UPLOADING, progress = 5, errorMessage = null) else it
+                }
+
+                val uploadRes = storageRepository.uploadGroupMediaWithProgress(
+                    uri = item.uri,
+                    groupId = groupId,
+                    isVideo = item.isVideo,
+                    onProgress = { pct ->
+                        pendingAttachments = pendingAttachments.map {
+                            if (it.id == item.id) it.copy(progress = pct) else it
+                        }
+                    },
+                    onCallCreated = { call -> activeUploadCall = call }
+                )
+
+                if (uploadRes.isSuccess) {
+                    val uploaded = uploadRes.getOrThrow()
+                    val msgType = if (item.isVideo) "video" else "image"
+                    val sendRes = chatRepository.sendGroupMediaMessage(
+                        groupId = groupId,
+                        messageType = msgType,
+                        mediaUrl = uploaded.mediaUrl,
+                        thumbnailUrl = uploaded.thumbnailUrl,
+                        storagePath = uploaded.storagePath,
+                        mimeType = uploaded.mimeType,
+                        fileSizeBytes = uploaded.fileSizeBytes,
+                        width = uploaded.width,
+                        height = uploaded.height,
+                        durationMs = uploaded.durationMs,
+                        caption = if (item == snapshot.last()) caption else "",
+                        expiryOption = expiry
+                    )
+                    if (sendRes.isSuccess) {
+                        pendingAttachments = pendingAttachments.filterNot { it.id == item.id }
+                    } else {
+                        allSucceeded = false
+                        val msg = sendRes.exceptionOrNull()?.localizedMessage ?: "Send failed"
+                        pendingAttachments = pendingAttachments.map {
+                            if (it.id == item.id) it.copy(state = MediaUploadState.FAILED, errorMessage = msg) else it
+                        }
+                    }
+                } else {
+                    allSucceeded = false
+                    val msg = uploadRes.exceptionOrNull()?.localizedMessage ?: "Upload failed"
+                    pendingAttachments = pendingAttachments.map {
+                        if (it.id == item.id) it.copy(state = MediaUploadState.FAILED, errorMessage = msg) else it
+                    }
+                    errorMessage = msg
+                }
+            }
+
+            if (allSucceeded) {
+                messageInput = ""
+                selectedExpiryOption = ExpiryOption.NONE
+            }
+            activeUploadCall = null
+            isUploadingMedia = false
+        }
+    }
+
+    fun openGifPicker() {
+        showGifPicker = true
+        if (gifResults.isEmpty()) {
+            viewModelScope.launch { loadGifs(gifQuery) }
+        }
+    }
+
+    fun onGifQueryChanged(query: String) {
+        gifQuery = query
+        gifSearchJob?.cancel()
+        gifSearchJob = viewModelScope.launch {
+            delay(300)
+            loadGifs(query)
+        }
+    }
+
+    private suspend fun loadGifs(query: String) {
+        isLoadingGifs = true
+        gifErrorMessage = null
+        val res = if (query.isBlank()) gifRepository.getTrending() else gifRepository.search(query)
+        res.onSuccess { items ->
+            gifResults = items
+        }.onFailure { err ->
+            gifResults = emptyList()
+            gifErrorMessage = err.localizedMessage ?: "Unable to load GIFs"
+        }
+        isLoadingGifs = false
+    }
+
+    fun sendGifMessage(gif: GifItem) {
+        val groupId = currentChatId ?: return
+        val caption = messageInput.trim()
+        val expiry = selectedExpiryOption
+        viewModelScope.launch {
+            isSending = true
+            val res = chatRepository.sendGroupMediaMessage(
+                groupId = groupId,
+                messageType = "gif",
+                mediaUrl = gif.fullUrl,
+                thumbnailUrl = gif.previewUrl,
+                mimeType = "image/gif",
+                width = gif.width,
+                height = gif.height,
+                caption = caption,
+                expiryOption = expiry
+            )
+            res.onSuccess {
+                messageInput = ""
+                selectedExpiryOption = ExpiryOption.NONE
+            }.onFailure { err ->
+                errorMessage = sanitizeError(err)
+            }
+            isSending = false
+        }
+    }
+
+    fun openDisappearingMedia(message: ChatMessageDto, onOpened: (String) -> Unit) {
+        val groupId = currentChatId ?: return
+        if (!message.isDisappearing) {
+            if (message.mediaUrl.isNotBlank()) onOpened(message.mediaUrl)
+            return
+        }
+        viewModelScope.launch {
+            val res = chatRepository.openDisappearingMedia(groupId, message.id, message.mediaId)
+            res.onSuccess { url ->
+                onOpened(url)
+            }.onFailure { err ->
+                errorMessage = err.localizedMessage ?: "Media is no longer available"
             }
         }
     }

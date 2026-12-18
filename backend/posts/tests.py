@@ -165,7 +165,8 @@ class SavedCollectionPrivacyTest(HypothesisTestCase):
         )
 
         # User B's list must not contain the post bookmarked by user A
-        result_ids = [item["id"] for item in response.data]
+        items = response.data["results"] if isinstance(response.data, dict) else response.data
+        result_ids = [item["id"] for item in items]
         assert post.pk not in result_ids, (
             f"Post {post.pk} bookmarked by user A should not appear in user B's bookmark list"
         )

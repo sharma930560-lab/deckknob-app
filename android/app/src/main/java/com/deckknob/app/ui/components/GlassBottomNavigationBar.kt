@@ -1,13 +1,15 @@
 package com.deckknob.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +58,7 @@ fun GlassBottomNavigationBar(
     modifier: Modifier = Modifier
 ) {
     val barShape = RoundedCornerShape(28.dp)
+    val haptic = LocalHapticFeedback.current
 
     Box(
         modifier = modifier
@@ -92,10 +97,23 @@ fun GlassBottomNavigationBar(
         ) {
             items.forEach { screen ->
                 val selected = isItemSelected(screen)
+                val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
 
+                val pressScale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.88f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "NavPressScale"
+                )
                 val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.12f else 1.0f,
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                    targetValue = if (selected) 1.14f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
                     label = "NavIconScale"
                 )
                 val pillColor by animateColorAsState(
@@ -120,6 +138,7 @@ fun GlassBottomNavigationBar(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 52.dp)
+                        .scale(pressScale)
                         .clip(itemShape)
                         .background(pillColor)
                         .then(
@@ -135,10 +154,11 @@ fun GlassBottomNavigationBar(
                         )
                         .semantics { this.selected = selected }
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = interactionSource,
                             indication = null,
                             role = Role.Tab
                         ) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onItemClick(screen)
                         }
                         .padding(vertical = 6.dp, horizontal = 4.dp),

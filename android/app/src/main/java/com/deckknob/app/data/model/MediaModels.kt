@@ -4,7 +4,10 @@ import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 
 @IgnoreExtraProperties
 data class PostDto(
@@ -56,6 +59,7 @@ data class ReelCommentDto(
     val authorUsername: String = "",
     val authorAvatar: String = "",
     val text: String = "",
+    val gifUrl: String = "",
     @ServerTimestamp val createdAt: Date? = null
 )
 
@@ -101,7 +105,34 @@ data class StoryDto(
     val textOverlay: String = "",
     @ServerTimestamp val createdAt: Date? = null,
     val expiresAt: Date? = null,
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    val audience: String = "everyone",
+    val hiddenFrom: List<String> = emptyList(),
+    val replyPermission: String = "everyone",
+    val allowSharing: Boolean = true,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val cropZoom: Float = 1f,
+    val cropOffsetX: Float = 0f,
+    val cropOffsetY: Float = 0f,
+    val rotationDeg: Float = 0f,
+    val fitMode: String = "crop",
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
+    val backgroundHex: String = "#09090B",
+    val textLayers: List<StoryTextLayer> = emptyList(),
+    val drawingPaths: List<StoryDrawingPath> = emptyList(),
+    val stickers: List<StorySticker> = emptyList(),
+    val likedBy: List<String> = emptyList(),
+    val mentionedUserIds: List<String> = emptyList(),
+    val isBoomerang: Boolean = false,
+    val musicStartMs: Long = 0L,
+    val musicEndMs: Long = 15000L,
+    val musicVolume: Float = 0.8f,
+    val originalAudioVolume: Float = 1.0f,
+    val slideGroupId: String = "",
+    val slideIndex: Int = 0
 ) {
     val displayMediaUrl: String get() = mediaUrl.ifEmpty { media_url }
     val displayMediaType: String get() = mediaType.ifEmpty { media_type }
@@ -131,4 +162,79 @@ data class EventDto(
     @ServerTimestamp val createdAt: Date? = null
 ) {
     @get:Exclude val bannerImage: String get() = image.ifEmpty { media_url }
+
+    @get:Exclude
+    val isExpiredEvent: Boolean
+        get() = isExpired()
+
+    fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (status.equals("expired", ignoreCase = true) || status.equals("trashed", ignoreCase = true)) {
+            return true
+        }
+        val endMillis = parseEventEndMillis(date, time) ?: return false
+        return nowMillis > endMillis
+    }
+
+    companion object {
+        private val DATE_PATTERNS = listOf(
+            "MMM dd, yyyy",
+            "MMM d, yyyy",
+            "MMMM dd, yyyy",
+            "MMMM d, yyyy",
+            "yyyy-MM-dd",
+            "dd/MM/yyyy",
+            "MM/dd/yyyy",
+            "dd MMM yyyy"
+        )
+        private val TIME_PATTERNS = listOf(
+            "hh:mm a",
+            "h:mm a",
+            "HH:mm",
+            "H:mm"
+        )
+
+        fun parseEventEndMillis(dateStr: String, timeStr: String = ""): Long? {
+            val trimmedDate = dateStr.trim()
+            if (trimmedDate.isEmpty()) return null
+
+            var parsedDate: Date? = null
+            for (pattern in DATE_PATTERNS) {
+                try {
+                    val sdf = SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+                    parsedDate = sdf.parse(trimmedDate)
+                    if (parsedDate != null) break
+                } catch (_: Exception) {
+                }
+            }
+            if (parsedDate == null) return null
+
+            val cal = Calendar.getInstance().apply {
+                time = parsedDate
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }
+
+            val trimmedTime = timeStr.trim()
+            if (trimmedTime.isNotEmpty()) {
+                for (pattern in TIME_PATTERNS) {
+                    try {
+                        val tf = SimpleDateFormat(pattern, Locale.US).apply { isLenient = false }
+                        val parsedTime = tf.parse(trimmedTime)
+                        if (parsedTime != null) {
+                            val timeCal = Calendar.getInstance().apply { time = parsedTime }
+                            cal.set(Calendar.HOUR_OF_DAY, timeCal.get(Calendar.HOUR_OF_DAY))
+                            cal.set(Calendar.MINUTE, timeCal.get(Calendar.MINUTE))
+                            cal.set(Calendar.SECOND, 59)
+                            cal.set(Calendar.MILLISECOND, 999)
+                            break
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            return cal.timeInMillis
+        }
+    }
 }

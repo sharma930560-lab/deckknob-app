@@ -32,6 +32,21 @@ service cloud.firestore {
         isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
       );
       allow delete: if isOwner(uid);
+
+      match /closeFriends/{friendUid} {
+        allow read, write: if isOwner(uid);
+      }
+
+      match /chatRefs/{chatId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isAuthenticated() && (
+          isOwner(uid)
+          || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.adminIds
+          || request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId
+        );
+        allow delete: if isOwner(uid)
+          || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.adminIds;
+      }
     }
 
     // ── Usernames (lookup table) ───────────────────────────
@@ -101,51 +116,220 @@ service cloud.firestore {
     }
 
     // ── Stories & Story Features ───────────────────────────
+    function isAuthorPrivate(authorUid) {
+      let authorDoc = get(/databases/$(database)/documents/users/$(authorUid));
+      return authorDoc != null && (
+        ('is_private' in authorDoc.data && authorDoc.data.is_private == true)
+        || ('isPrivate' in authorDoc.data && authorDoc.data.isPrivate == true)
+      );
+    }
+
+    function canViewStory(storyData) {
+      return (isAuthenticated() && request.auth.uid == storyData.authorId)
+        || (
+          !('isArchived' in storyData && storyData.isArchived == true)
+          && (!('expiresAt' in storyData) || storyData.expiresAt == null || storyData.expiresAt > request.time)
+          && (
+            (
+              request.auth == null
+              && (!('audience' in storyData) || storyData.audience == 'everyone')
+              && !isAuthorPrivate(storyData.authorId)
+            )
+            || (
+              isAuthenticated()
+              && !isBlockedEitherWay(storyData.authorId, request.auth.uid)
+              && !('hiddenFrom' in storyData && request.auth.uid in storyData.hiddenFrom)
+              && (
+                (storyData.audience == 'close_friends' && exists(/databases/$(database)/documents/users/$(storyData.authorId)/closeFriends/$(request.auth.uid)))
+                || (
+                  (storyData.audience == 'followers' || (isAuthorPrivate(storyData.authorId) && (!('audience' in storyData) || storyData.audience == 'everyone')))
+                  && exists(/databases/$(database)/documents/followers/$(storyData.authorId)/userFollowers/$(request.auth.uid))
+                )
+                || (
+                  (!('audience' in storyData) || storyData.audience == 'everyone')
+                  && !isAuthorPrivate(storyData.authorId)
+                )
+              )
+            )
+          )
+        );
+    }
+
     match /stories/{storyId} {
-      allow read: if true;
-      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
+      allow read: if resource == null || canViewStory(resource.data);
+      allow create: if isAuthenticated()
+        && request.resource.data.authorId == request.auth.uid
+        && (!('audience' in request.resource.data) || request.resource.data.audience in ['everyone', 'followers', 'close_friends']);
       allow update: if isAuthenticated() && (
-        resource.data.authorId == request.auth.uid ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers', 'updatedAt'])
+        resource.data.authorId == request.auth.uid
+        || (
+          canViewStory(resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewers', 'likedBy', 'updatedAt'])
+        )
       );
       allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
+
+      match /views/{viewerUid} {
+        allow read: if isAuthenticated() && (
+          request.auth.uid == viewerUid
+          || request.auth.uid == get(/databases/$(database)/documents/stories/$(storyId)).data.authorId
+        );
+        allow create, update: if isAuthenticated()
+          && request.auth.uid == viewerUid
+          && request.resource.data.uid == viewerUid
+          && canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data);
+      }
+
+      match /responses/{responseId} {
+        allow read: if isAuthenticated() && canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data);
+        allow create: if isAuthenticated()
+          && request.resource.data.responderUid == request.auth.uid
+          && canViewStory(get(/databases/$(database)/documents/stories/$(storyId)).data)
+          && (
+            !(request.resource.data.stickerType in ['poll', 'quiz'])
+            || responseId == (request.resource.data.stickerId + '_' + request.auth.uid)
+          );
+        allow delete: if isAuthenticated() && (
+          resource.data.responderUid == request.auth.uid
+          || request.auth.uid == get(/databases/$(database)/documents/stories/$(storyId)).data.authorId
+        );
+      }
+
+      function canReadStoryMention(storyId, resData) {
+        let storyData = get(/databases/$(database)/documents/stories/$(storyId)).data;
+        return isAuthenticated() && (
+          request.auth.uid == storyData.authorId
+          || (request.auth.uid == resData.mentionedUserId && canViewStory(storyData))
+          || canViewStory(storyData)
+        );
+      }
+
+      function canCreateStoryMention(storyId, reqData) {
+        let storyData = get(/databases/$(database)/documents/stories/$(storyId)).data;
+        let targetUser = get(/databases/$(database)/documents/users/$(reqData.mentionedUserId)).data;
+        return isAuthenticated()
+          && storyData.authorId == request.auth.uid
+          && reqData.authorId == request.auth.uid
+          && reqData.mentionedUserId is string
+          && reqData.mentionedUserId != request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(reqData.mentionedUserId))
+          && !isBlockedEitherWay(request.auth.uid, reqData.mentionedUserId)
+          && !('hiddenFrom' in storyData && reqData.mentionedUserId in storyData.hiddenFrom)
+          && (
+            !(storyData.audience == 'close_friends')
+            || exists(/databases/$(database)/documents/users/$(request.auth.uid)/closeFriends/$(reqData.mentionedUserId))
+          )
+          && (
+            !(storyData.audience == 'followers' || isAuthorPrivate(request.auth.uid))
+            || exists(/databases/$(database)/documents/followers/$(request.auth.uid)/userFollowers/$(reqData.mentionedUserId))
+          )
+          && (
+            !('storyMentionPermission' in targetUser)
+            || targetUser.storyMentionPermission == 'everyone'
+            || (
+              targetUser.storyMentionPermission == 'following'
+              && exists(/databases/$(database)/documents/following/$(reqData.mentionedUserId)/userFollowing/$(request.auth.uid))
+            )
+          );
+      }
+
+      match /mentions/{mentionId} {
+        allow read: if canReadStoryMention(storyId, resource.data);
+        allow create: if canCreateStoryMention(storyId, request.resource.data);
+        allow delete: if isAuthenticated() && get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid;
+      }
     }
 
     match /storyTags/{tagId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow create: if isAuthenticated() && (
+        ('authorId' in request.resource.data && request.resource.data.authorId == request.auth.uid) ||
+        ('userId' in request.resource.data && request.resource.data.userId == request.auth.uid)
+      );
+      allow update, delete: if isAuthenticated() && (
+        ('authorId' in resource.data && resource.data.authorId == request.auth.uid) ||
+        ('userId' in resource.data && resource.data.userId == request.auth.uid)
+      );
     }
 
     match /storyReplies/{replyId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
-      allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
+      allow read: if isAuthenticated() && (
+        resource.data.authorId == request.auth.uid ||
+        ('storyAuthorId' in resource.data && resource.data.storyAuthorId == request.auth.uid) ||
+        ('recipientId' in resource.data && resource.data.recipientId == request.auth.uid)
+      );
+      allow create: if isAuthenticated()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.storyId is string
+        && request.resource.data.storyAuthorId is string
+        && exists(/databases/$(database)/documents/stories/$(request.resource.data.storyId))
+        && get(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.authorId == request.resource.data.storyAuthorId
+        && canViewStory(get(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data);
+      allow update: if false;
+      allow delete: if isAuthenticated() && (
+        resource.data.authorId == request.auth.uid ||
+        ('storyAuthorId' in resource.data && resource.data.storyAuthorId == request.auth.uid)
+      );
     }
 
     match /storyHighlights/{highlightId} {
       allow read: if true;
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated() && (
+        request.resource.data.ownerId == request.auth.uid
+        || request.resource.data.userId == request.auth.uid
+      );
+      allow update, delete: if isAuthenticated() && (
+        resource.data.ownerId == request.auth.uid
+        || resource.data.userId == request.auth.uid
+      );
     }
 
     match /storyAnalytics/{storyId} {
       allow read: if isAuthenticated() && resource.data.authorId == request.auth.uid;
-      allow write: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
     }
 
     match /storyViews/{viewId} {
-      allow read: if isAuthenticated();
-      allow write: if isAuthenticated();
+      allow read: if isAuthenticated() && (
+        resource.data.viewerUid == request.auth.uid ||
+        resource.data.uid == request.auth.uid ||
+        ('storyAuthorId' in resource.data && resource.data.storyAuthorId == request.auth.uid)
+      );
+      allow create: if isAuthenticated() && (
+        ('viewerUid' in request.resource.data && request.resource.data.viewerUid == request.auth.uid) ||
+        ('uid' in request.resource.data && request.resource.data.uid == request.auth.uid)
+      );
+      allow update, delete: if isAuthenticated() && (
+        resource.data.viewerUid == request.auth.uid ||
+        resource.data.uid == request.auth.uid
+      );
     }
 
     // ── Events ────────────────────────────────────────────
     match /events/{eventId} {
-      allow read: if true;
+      allow read: if !('status' in resource.data) || resource.data.status != 'expired' || (isAuthenticated() && resource.data.authorId == request.auth.uid);
       allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
       allow update: if isAuthenticated() && (
         resource.data.authorId == request.auth.uid ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendees', 'updatedAt'])
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendees', 'updatedAt']) &&
+          request.resource.data.attendees is list &&
+          (
+            (
+              !(request.auth.uid in resource.data.attendees) &&
+              request.resource.data.attendees.hasAll(resource.data.attendees) &&
+              request.resource.data.attendees.size() == resource.data.attendees.size() + 1 &&
+              request.auth.uid in request.resource.data.attendees
+            ) ||
+            (
+              request.auth.uid in resource.data.attendees &&
+              resource.data.attendees.hasAll(request.resource.data.attendees) &&
+              request.resource.data.attendees.size() == resource.data.attendees.size() - 1 &&
+              !(request.auth.uid in request.resource.data.attendees)
+            )
+          )
+        )
       );
       allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
     }
@@ -165,8 +349,14 @@ service cloud.firestore {
 
     match /follows/{followId} {
       allow read: if true;
-      allow write: if isAuthenticated();
-      allow delete: if isAuthenticated();
+      allow create: if isAuthenticated() && (
+        ('followerId' in request.resource.data && request.resource.data.followerId == request.auth.uid) ||
+        ('follower' in request.resource.data && request.resource.data.follower == request.auth.uid)
+      );
+      allow update, delete: if isAuthenticated() && (
+        ('followerId' in resource.data && resource.data.followerId == request.auth.uid) ||
+        ('follower' in resource.data && resource.data.follower == request.auth.uid)
+      );
     }
 
     // ── Notifications ─────────────────────────────────────
@@ -175,7 +365,18 @@ service cloud.firestore {
         resource.data.targetUid == request.auth.uid ||
         resource.data.recipientId == request.auth.uid
       );
-      allow create: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        (
+          ('targetUid' in request.resource.data && request.resource.data.targetUid is string && request.resource.data.targetUid.size() > 0) ||
+          ('recipientId' in request.resource.data && request.resource.data.recipientId is string && request.resource.data.recipientId.size() > 0)
+        ) &&
+        ('type' in request.resource.data && request.resource.data.type in [
+          'like', 'comment', 'follow', 'mention', 'story_mention', 'story_reply', 'message', 'group_invite', 'event'
+        ]) &&
+        (('fromUid' in request.resource.data) || ('senderId' in request.resource.data) || ('actorId' in request.resource.data)) &&
+        (!('fromUid' in request.resource.data) || request.resource.data.fromUid == request.auth.uid) &&
+        (!('senderId' in request.resource.data) || request.resource.data.senderId == request.auth.uid) &&
+        (!('actorId' in request.resource.data) || request.resource.data.actorId == request.auth.uid);
       allow update, delete: if isAuthenticated() && (
         resource.data.targetUid == request.auth.uid ||
         resource.data.recipientId == request.auth.uid
@@ -193,7 +394,18 @@ service cloud.firestore {
 
     // ── Chats & Messages ───────────────────────────────────
     match /chats/{chatId} {
-      allow read: if isAuthenticated() && request.auth.uid in resource.data.participants;
+      function isChatMember() {
+        return request.auth.uid in resource.data.participants
+          || exists(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid));
+      }
+
+      function isParentChatMember() {
+        let chatData = get(/databases/$(database)/documents/chats/$(chatId)).data;
+        return request.auth.uid in chatData.participants
+          || exists(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid));
+      }
+
+      allow read: if isAuthenticated() && isChatMember();
 
       allow create: if isAuthenticated() && (
         // Direct chat branch (2 participants)
@@ -220,7 +432,7 @@ service cloud.firestore {
       );
 
       allow update: if isAuthenticated() 
-        && request.auth.uid in resource.data.participants
+        && isChatMember()
         && (
           // Direct chat branch: order-insensitive participants match
           (
@@ -297,11 +509,141 @@ service cloud.firestore {
         && resource.data.type == 'group' 
         && resource.data.ownerId == request.auth.uid;
 
+      match /members/{memberUid} {
+        allow read: if isAuthenticated() && (
+          request.auth.uid == memberUid
+          || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
+          || exists(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid))
+        );
+        allow create: if isAuthenticated()
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group'
+          && request.resource.data.uid == memberUid
+          && request.resource.data.role in ['owner', 'admin', 'member']
+          && (
+            (
+              request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.adminIds
+              && (
+                request.resource.data.role != 'owner'
+                || get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == memberUid
+              )
+            )
+            || (
+              get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId == request.auth.uid
+              && (
+                request.resource.data.role != 'owner'
+                || memberUid == request.auth.uid
+              )
+            )
+          );
+        allow update: if isAuthenticated()
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group'
+          && request.auth.uid == get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.role in ['owner', 'admin', 'member'];
+        allow delete: if isAuthenticated()
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group'
+          && memberUid != get(/databases/$(database)/documents/chats/$(chatId)).data.ownerId
+          && (
+            request.auth.uid == memberUid
+            || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.adminIds
+          );
+      }
+
+      match /media/{mediaId} {
+        allow read: if isAuthenticated()
+          && isParentChatMember()
+          && (
+            !('expiryMode' in resource.data)
+            || !(resource.data.expiryMode in ['view_once', 'after_open'])
+          )
+          && (
+            !('expiresAt' in resource.data)
+            || resource.data.expiresAt == null
+            || resource.data.expiresAt > request.time
+          );
+        allow create: if isAuthenticated()
+          && get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group'
+          && isParentChatMember()
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.mediaType in ['image', 'video', 'gif']
+          && (!('fileSizeBytes' in request.resource.data) || (request.resource.data.fileSizeBytes >= 0 && request.resource.data.fileSizeBytes <= 104857600))
+          && (!('expiryMode' in request.resource.data) || request.resource.data.expiryMode in ['none', 'view_once', 'after_open', 'after_send'])
+          && (!('consumed' in request.resource.data) || request.resource.data.consumed == false)
+          && (
+            !('expiryMode' in request.resource.data)
+            || !(request.resource.data.expiryMode in ['view_once', 'after_open'])
+            || (
+              (!('mediaUrl' in request.resource.data) || request.resource.data.mediaUrl == null || request.resource.data.mediaUrl == '')
+              && (!('thumbnailUrl' in request.resource.data) || request.resource.data.thumbnailUrl == null || request.resource.data.thumbnailUrl == '')
+              && (!('firstOpenedAt' in request.resource.data) || request.resource.data.firstOpenedAt == null)
+              && (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt == null)
+            )
+          )
+          && (
+            !('expiryMode' in request.resource.data)
+            || request.resource.data.expiryMode != 'after_send'
+            || (
+              request.resource.data.expiresAt is timestamp
+              && request.resource.data.expiresAt > request.time
+              && request.resource.data.expiresAt <= request.time + duration.value(604860, 's')
+            )
+          );
+        allow update: if isAuthenticated()
+          && isParentChatMember()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['consumed', 'firstOpenedAt', 'expiresAt', 'openedByUids'])
+          && (!('consumed' in resource.data) || resource.data.consumed == false || request.resource.data.consumed == true)
+          && (
+            !('firstOpenedAt' in request.resource.data)
+            || (
+              (!('firstOpenedAt' in resource.data) || resource.data.firstOpenedAt == null)
+              && request.resource.data.firstOpenedAt == request.time
+            )
+          )
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['expiresAt'])
+            || (
+              resource.data.expiryMode == 'after_open'
+              && (!('expiresAt' in resource.data) || resource.data.expiresAt == null)
+              && request.resource.data.expiresAt is timestamp
+              && request.resource.data.expiresAt > request.time
+              && request.resource.data.expiresAt <= request.time + duration.value(resource.data.expiryDurationSeconds + 60, 's')
+            )
+          );
+        allow delete: if isAuthenticated() && (
+          resource.data.senderUid == request.auth.uid
+          || request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.adminIds
+        );
+      }
+
+      match /privateMedia/{mediaId} {
+        // Server-only confidential media URL store (Admin SDK / Cloud Functions only)
+        allow read, write: if false;
+      }
+
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants;
-        allow create: if isAuthenticated() 
-          && request.resource.data.senderId == request.auth.uid 
-          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants
+        allow read: if isAuthenticated() && isParentChatMember();
+        allow create: if isAuthenticated()
+          && request.resource.data.senderId == request.auth.uid
+          && isParentChatMember()
+          && (!('messageType' in request.resource.data) || request.resource.data.messageType in ['text', 'image', 'video', 'gif'])
+          && (!('expiryMode' in request.resource.data) || request.resource.data.expiryMode in ['none', 'view_once', 'after_open', 'after_send'])
+          && (!('consumed' in request.resource.data) || request.resource.data.consumed == false)
+          && (
+            !('expiryMode' in request.resource.data)
+            || !(request.resource.data.expiryMode in ['view_once', 'after_open'])
+            || !('mediaUrl' in request.resource.data)
+            || request.resource.data.mediaUrl == null
+            || request.resource.data.mediaUrl == ''
+          )
+          && (
+            !('expiryMode' in request.resource.data)
+            || request.resource.data.expiryMode != 'after_send'
+            || (
+              request.resource.data.expiresAt is timestamp
+              && request.resource.data.expiresAt > request.time
+              && request.resource.data.expiresAt <= request.time + duration.value(604860, 's')
+            )
+          )
           && (
             // Direct chat: verify neither participant is blocked
             (
@@ -313,12 +655,42 @@ service cloud.firestore {
               )
             )
             ||
-            // Group chat: any member in participants can post
+            // Group chat: any member can post
             (
               get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'group'
             )
           );
-        allow update, delete: if isAuthenticated() && resource.data.senderId == request.auth.uid;
+        allow update: if isAuthenticated() && (
+          (
+            resource.data.senderId == request.auth.uid
+            && (!('expiryMode' in resource.data) || resource.data.expiryMode == 'none')
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'caption', 'updatedAt'])
+          )
+          || (
+            isParentChatMember()
+            && resource.data.expiryMode in ['view_once', 'after_open', 'after_send']
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['consumed', 'firstOpenedAt', 'expiresAt', 'openedByUids'])
+            && (!('consumed' in resource.data) || resource.data.consumed == false || request.resource.data.consumed == true)
+            && (
+              !('firstOpenedAt' in request.resource.data)
+              || (
+                (!('firstOpenedAt' in resource.data) || resource.data.firstOpenedAt == null)
+                && request.resource.data.firstOpenedAt == request.time
+              )
+            )
+            && (
+              !request.resource.data.diff(resource.data).affectedKeys().hasAny(['expiresAt'])
+              || (
+                resource.data.expiryMode == 'after_open'
+                && (!('expiresAt' in resource.data) || resource.data.expiresAt == null)
+                && request.resource.data.expiresAt is timestamp
+                && request.resource.data.expiresAt > request.time
+                && request.resource.data.expiresAt <= request.time + duration.value(resource.data.expiryDurationSeconds + 60, 's')
+              )
+            )
+          )
+        );
+        allow delete: if isAuthenticated() && resource.data.senderId == request.auth.uid;
       }
     }
 
@@ -423,13 +795,21 @@ service cloud.firestore {
       allow read, write: if isAuthenticated() && request.auth.uid == userId;
     }
 
-    // ── Remote App Configuration (OTA) ────────────────────
+    // ── Remote App Configuration (OTA & Mandatory Update Policy) ───────
     // Public read permits all clients (authenticated or unauthenticated)
-    // to check versioning, kill-switches, and feature flags.
-    // All client writes are strictly denied (fail-closed).
+    // to check versioning, mandatory updates, kill-switches, and feature flags.
+    // Writes are strictly restricted to verified administrators with validated types.
     match /app_config/{docId} {
       allow read: if true;
-      allow write: if false;
+      allow create, update: if isLeadAdmin() &&
+        (!('minSupportedVersionCode' in request.resource.data) || (request.resource.data.minSupportedVersionCode is int && request.resource.data.minSupportedVersionCode >= 1)) &&
+        (!('minimumSupportedVersionCode' in request.resource.data) || (request.resource.data.minimumSupportedVersionCode is int && request.resource.data.minimumSupportedVersionCode >= 1)) &&
+        (!('latestVersionCode' in request.resource.data) || (request.resource.data.latestVersionCode is int && request.resource.data.latestVersionCode >= 1)) &&
+        (!('mandatoryUpdate' in request.resource.data) || request.resource.data.mandatoryUpdate is bool) &&
+        (!('forceUpdate' in request.resource.data) || request.resource.data.forceUpdate is bool) &&
+        (!('enabled' in request.resource.data) || request.resource.data.enabled is bool) &&
+        (!('updateUrl' in request.resource.data) || (request.resource.data.updateUrl is string && (request.resource.data.updateUrl == '' || request.resource.data.updateUrl.matches('^https://.*'))));
+      allow delete: if false;
     }
 
     // ── Global In-App Announcements ───────────────────────

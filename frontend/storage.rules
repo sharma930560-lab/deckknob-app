@@ -60,6 +60,12 @@ service firebase.storage {
     // ── Event banners & media ─────────────────────────────
     match /events/{uid}/{fileName} {
       allow read: if true;
+      allow write: if isOwner(uid) && isValidMedia();
+    }
+
+    // ── Group media (authenticated members only when Firebase Storage is enabled) ──
+    match /group_media/{groupId}/{allPaths=**} {
+      allow read: if isAuthenticated();
       allow write: if isAuthenticated() && isValidMedia();
     }
 

@@ -1,5 +1,6 @@
 package com.deckknob.app.ui.chat
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.deckknob.app.data.model.UserDto
 import com.deckknob.app.data.repository.ChatRepository
 import com.deckknob.app.data.repository.SocialRepository
+import com.deckknob.app.data.repository.StorageRepository
 import com.deckknob.app.util.DeckKnobLogger
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -21,11 +23,13 @@ import javax.inject.Inject
 @HiltViewModel
 class CreateGroupViewModel @Inject constructor(
     private val chatRepository: ChatRepository,
-    private val socialRepository: SocialRepository
+    private val socialRepository: SocialRepository,
+    private val storageRepository: StorageRepository
 ) : ViewModel() {
 
     var groupName by mutableStateOf("")
     var groupDescription by mutableStateOf("")
+    var groupImageUri by mutableStateOf<Uri?>(null)
     var searchQuery by mutableStateOf("")
 
     private val _selectedMembers = MutableStateFlow<List<UserDto>>(emptyList())
@@ -100,11 +104,27 @@ class CreateGroupViewModel @Inject constructor(
         viewModelScope.launch {
             isCreating = true
             errorMessage = null
+            var uploadedAvatarUrl: String? = null
+            val avatarUri = groupImageUri
+            if (avatarUri != null) {
+                val uploadRes = storageRepository.uploadFile(
+                    uri = avatarUri,
+                    pathFolder = "group_avatars",
+                    filePrefix = "grp_avatar"
+                )
+                uploadRes.onSuccess { url ->
+                    uploadedAvatarUrl = url
+                }.onFailure { err ->
+                    errorMessage = "Group avatar upload failed: ${err.localizedMessage}"
+                    isCreating = false
+                    return@launch
+                }
+            }
             val memberUids = _selectedMembers.value.map { it.uid }
             val result = chatRepository.createGroup(
                 name = name,
                 description = groupDescription.trim().ifBlank { null },
-                imageUrl = null,
+                imageUrl = uploadedAvatarUrl,
                 initialMembers = memberUids
             )
             result.onSuccess { groupId ->

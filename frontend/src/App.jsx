@@ -27,6 +27,8 @@ import Messages from './pages/Messages';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import VerifyEmail from './pages/VerifyEmail';
+import DJCourse from './pages/DJCourse';
+import AdminAdmissions from './pages/AdminAdmissions';
 
 function AnimatedRoutes() {
   const location = useLocation();
@@ -42,6 +44,8 @@ function AnimatedRoutes() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/auth/action" element={<ResetPassword />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/dj-course" element={<DJCourse />} />
+        <Route path="/admin/admissions" element={<AdminAdmissions />} />
 
         <Route element={<MainLayout />}>
           <Route path="/" element={<Navigate to="/feed" replace />} />

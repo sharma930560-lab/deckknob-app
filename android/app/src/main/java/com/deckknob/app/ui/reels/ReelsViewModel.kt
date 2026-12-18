@@ -30,6 +30,7 @@ class ReelsViewModel @Inject constructor(
     var comments by mutableStateOf<List<ReelCommentDto>>(emptyList())
     var isLoadingComments by mutableStateOf(false)
     var newCommentText by mutableStateOf("")
+    var newCommentGifUri by mutableStateOf<Uri?>(null)
     var isSubmittingComment by mutableStateOf(false)
 
     // Create Klyp dialog
@@ -115,6 +116,7 @@ class ReelsViewModel @Inject constructor(
         comments = emptyList()
         isLoadingComments = true
         newCommentText = ""
+        newCommentGifUri = null
         viewModelScope.launch {
             val res = reelRepository.getComments(reelId)
             res.onSuccess { comments = it }
@@ -126,21 +128,29 @@ class ReelsViewModel @Inject constructor(
     fun closeComments() {
         activeCommentReelId = null
         newCommentText = ""
+        newCommentGifUri = null
     }
 
     fun sendComment() {
         val reelId = activeCommentReelId ?: return
         val text = newCommentText.trim()
-        if (text.isEmpty()) return
+        val gifUri = newCommentGifUri
+        if ((text.isEmpty() && gifUri == null) || isSubmittingComment) return
 
         viewModelScope.launch {
             isSubmittingComment = true
-            val res = reelRepository.addComment(reelId, text)
+            val res = reelRepository.addComment(reelId, text, gifUri)
             res.onSuccess { newComment ->
                 comments = comments + newComment
                 newCommentText = ""
+                newCommentGifUri = null
                 reels = reels.map {
-                    if (it.id == reelId) it.copy(commentsCount = it.commentsCount + 1) else it
+                    if (it.id == reelId) {
+                        it.copy(commentsCount = it.commentsCount + 1).apply {
+                            isLiked = it.isLiked
+                            isBookmarked = it.isBookmarked
+                        }
+                    } else it
                 }
             }
             res.onFailure { error = it.message }

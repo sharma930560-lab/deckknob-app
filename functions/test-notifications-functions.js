@@ -15,6 +15,13 @@ const {
   hasEventNotificationRelevantChange,
   isBlockedEitherWay,
   sendPushToUsers,
+  formatChatMessagePreview,
+  generateCloudinarySignature,
+  buildCloudinarySignedDeliveryUrl,
+  deleteCloudinaryAsset,
+  claimDisappearingMediaCore,
+  purgeExpiredGroupMediaCore,
+  onStoryMentionCreatedCore,
   INVALID_TOKEN_CODES
 } = _testables;
 
@@ -423,6 +430,347 @@ async function runTests() {
     const res = await cleanupExpiredDedupBatch(mockFs, nowMs, 20);
     assert.strictEqual(res.deletedCount, 2);
     assert.deepStrictEqual(deletedPaths, ['_fcm_dedup/e1', '_fcm_dedup/e2']);
+  });
+
+  await test('16. formatChatMessagePreview formats media, GIF, and disappearing previews safely', async () => {
+    assert.strictEqual(formatChatMessagePreview({ text: 'Hello club' }), 'Hello club');
+    assert.strictEqual(formatChatMessagePreview({ messageType: 'image' }), 'Sent a photo');
+    assert.strictEqual(
+      formatChatMessagePreview({ messageType: 'image', caption: 'Soundcheck!' }),
+      'Photo: Soundcheck!'
+    );
+    assert.strictEqual(formatChatMessagePreview({ messageType: 'video' }), 'Sent a video');
+    assert.strictEqual(formatChatMessagePreview({ messageType: 'gif' }), 'Sent a GIF');
+    // Disappearing media must never leak caption or raw URL in push notification preview
+    assert.strictEqual(
+      formatChatMessagePreview({
+        messageType: 'image',
+        expiryMode: 'view_once',
+        caption: 'Secret backstage'
+      }),
+      'Sent a disappearing photo'
+    );
+    assert.strictEqual(
+      formatChatMessagePreview({
+        messageType: 'video',
+        expiryMode: 'after_open',
+        caption: 'Secret clip'
+      }),
+      'Sent a disappearing video'
+    );
+  });
+
+  await test('17. Cloudinary signing, short-lived delivery URL, and idempotent destroy', async () => {
+    const sig = generateCloudinarySignature({ public_id: 'deckknob/g1/img', timestamp: 1700000000 }, 'my_secret');
+    assert.strictEqual(sig.length, 40);
+
+    const signedUrl = buildCloudinarySignedDeliveryUrl({
+      cloudName: 'mmdsfe3u',
+      publicId: 'deckknob/g1/img.jpg',
+      resourceType: 'image',
+      deliveryType: 'private',
+      apiKey: 'key1',
+      apiSecret: 'my_secret',
+      expiresAtSec: 1700000060
+    });
+    assert.ok(signedUrl.startsWith('https://api.cloudinary.com/v1_1/mmdsfe3u/image/download?'));
+    assert.ok(signedUrl.includes('expires_at=1700000060'));
+    assert.ok(signedUrl.includes('signature='));
+
+    let sawInvalidate = false;
+    const destroyRes = await deleteCloudinaryAsset({
+      cloudName: 'mmdsfe3u',
+      publicId: 'deckknob/g1/img',
+      apiKey: 'key1',
+      apiSecret: 'sec1',
+      fetchImpl: async (_url, opts) => {
+        sawInvalidate = opts.body.get('invalidate') === 'true';
+        return { ok: true, async json() { return { result: 'not found' }; } };
+      }
+    });
+    assert.strictEqual(destroyRes.deleted, true);
+    assert.strictEqual(sawInvalidate, true);
+  });
+
+  await test('18. claimDisappearingMediaCore enforces membership, atomic view_once, and privateMedia confidentiality', async () => {
+    const store = new Map([
+      ['chats/g1', { type: 'group', participants: ['uA', 'uB', 'uC'] }],
+      ['chats/g1/members/uA', { uid: 'uA', role: 'owner' }],
+      ['chats/g1/members/uB', { uid: 'uB', role: 'member' }],
+      ['chats/g1/members/uC', { uid: 'uC', role: 'member' }],
+      ['chats/g1/messages/m1', { senderId: 'uA', mediaId: 'med1', expiryMode: 'view_once', consumed: false }],
+      ['chats/g1/media/med1', { id: 'med1', groupId: 'g1', mediaType: 'image', expiryMode: 'view_once', consumed: false }],
+      ['chats/g1/privateMedia/med1', { mediaUrl: 'https://res.cloudinary.com/mmdsfe3u/image/authenticated/secret.jpg' }]
+    ]);
+    const mockFs = {
+      collection(name) {
+        return {
+          doc(id) {
+            const p = `${name}/${id}`;
+            return {
+              path: p,
+              id,
+              collection(sub) {
+                return {
+                  doc(subId) {
+                    return { path: `${p}/${sub}/${subId}`, id: subId };
+                  }
+                };
+              }
+            };
+          }
+        };
+      },
+      async runTransaction(fn) {
+        const tx = {
+          async get(ref) {
+            const d = store.get(ref.path);
+            return { exists: Boolean(d), data: () => d };
+          },
+          update(ref, upd) {
+            const cur = store.get(ref.path) || {};
+            store.set(ref.path, { ...cur, ...upd });
+          }
+        };
+        return fn(tx);
+      }
+    };
+
+    // Outsider denied
+    await assert.rejects(() =>
+      claimDisappearingMediaCore({ groupId: 'g1', messageId: 'm1', mediaId: 'med1', requesterUid: 'outsider', firestore: mockFs, nowMs: 1700000000000 })
+    );
+
+    // First valid member claims view_once
+    const claimed = await claimDisappearingMediaCore({ groupId: 'g1', messageId: 'm1', mediaId: 'med1', requesterUid: 'uB', firestore: mockFs, nowMs: 1700000000000 });
+    assert.ok(claimed.deliveryUrl.includes('secret.jpg'));
+    assert.strictEqual(store.get('chats/g1/messages/m1').consumed, true);
+
+    // Second member / concurrent attempt fails
+    await assert.rejects(() =>
+      claimDisappearingMediaCore({ groupId: 'g1', messageId: 'm1', mediaId: 'med1', requesterUid: 'uC', firestore: mockFs, nowMs: 1700000001000 })
+    );
+  });
+
+  await test('19. purgeExpiredGroupMediaCore deletes expired/consumed assets, skips active media, and isolates groups', async () => {
+    const deletedAssets = [];
+    const deletedPrivate = [];
+    const updatedMedia = [];
+    const makeDoc = (groupId, id, data) => ({
+      id,
+      data: () => data,
+      ref: {
+        path: `chats/${groupId}/media/${id}`,
+        parent: {
+          parent: {
+            id: groupId,
+            collection: (sub) => ({
+              doc: (docId) => ({ path: `chats/${groupId}/${sub}/${docId}` })
+            })
+          }
+        }
+      }
+    });
+    const expiredDoc = makeDoc('g1', 'm_exp', {
+      groupId: 'g1',
+      expiryMode: 'after_send',
+      mediaType: 'image',
+      cloudinaryPublicId: 'deckknob/g1/exp',
+      thumbnailPublicId: 'deckknob/g1/exp_thumb'
+    });
+    const activeNormalDoc = makeDoc('g1', 'm_norm', {
+      groupId: 'g1',
+      expiryMode: 'none',
+      mediaType: 'image',
+      cloudinaryPublicId: 'deckknob/g1/norm'
+    });
+    const wrongGroupDoc = makeDoc('g1', 'm_wrong', {
+      groupId: 'g2',
+      expiryMode: 'view_once',
+      consumed: true
+    });
+
+    const mockFs = {
+      collectionGroup() {
+        return {
+          where(field) {
+            return {
+              where() { return { limit() { return { async get() { return { docs: [wrongGroupDoc] }; } }; } }; },
+              limit() {
+                return {
+                  async get() {
+                    return { docs: field === 'expiresAt' ? [expiredDoc, activeNormalDoc] : [] };
+                  }
+                };
+              }
+            };
+          }
+        };
+      },
+      batch() {
+        return {
+          delete(ref) { deletedPrivate.push(ref.path); },
+          update(ref, upd) { updatedMedia.push({ path: ref.path, upd }); },
+          async commit() {}
+        };
+      }
+    };
+
+    const res = await purgeExpiredGroupMediaCore({
+      firestore: mockFs,
+      nowMs: 1700000000000,
+      cloudinaryConfig: { cloudName: 'mmdsfe3u', apiKey: 'k', apiSecret: 's' },
+      fetchImpl: async (_url, opts) => {
+        deletedAssets.push(opts.body.get('public_id'));
+        return { ok: true, async json() { return { result: 'ok' }; } };
+      }
+    });
+    assert.strictEqual(res.purged, 1);
+    assert.strictEqual(res.skipped, 2);
+    assert.deepStrictEqual(deletedAssets, ['deckknob/g1/exp', 'deckknob/g1/exp_thumb']);
+    assert.deepStrictEqual(deletedPrivate, ['chats/g1/privateMedia/m_exp']);
+    assert.strictEqual(updatedMedia[0].upd.mediaUrl, '');
+  });
+
+  await test('20. onStoryMentionCreatedCore enforces mention permissions, blocks, expiry, and dedup', async () => {
+    const sentPayloads = [];
+    const mockMessaging = {
+      async sendEachForMulticast({ tokens, data }) {
+        sentPayloads.push({ tokens, data });
+        return { successCount: tokens.length, failureCount: 0, responses: tokens.map(() => ({ success: true })) };
+      }
+    };
+    const db = createMockFirestore({
+      'stories/s1': { authorId: 'uA', authorUsername: 'djalex', isArchived: false },
+      'stories/s_exp': { authorId: 'uA', authorUsername: 'djalex', expiresAt: { toMillis: () => 1000 } },
+      'users/uB': { fcmToken: 'tok_b', storyMentionPermission: 'everyone' },
+      'users/uNobody': { fcmToken: 'tok_n', storyMentionPermission: 'nobody' },
+      'users/uFollowOnly': { fcmToken: 'tok_f', storyMentionPermission: 'following' }
+    });
+
+    // 1. Valid mention delivers exactly once
+    const res1 = await onStoryMentionCreatedCore({
+      storyId: 's1',
+      mentionId: 'men1',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uB' },
+      eventId: 'evt_m1',
+      firestore: db,
+      messagingClient: mockMessaging,
+      nowMs: 1700000000000
+    });
+    assert.strictEqual(res1.skipped, false);
+    assert.strictEqual(sentPayloads.length, 1);
+    assert.strictEqual(sentPayloads[0].data.type, 'story_mention');
+    assert.strictEqual(sentPayloads[0].data.target_id, 's1');
+
+    // 2. Duplicate retry is skipped idempotently
+    const resDup = await onStoryMentionCreatedCore({
+      storyId: 's1',
+      mentionId: 'men1',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uB' },
+      eventId: 'evt_m1',
+      firestore: db,
+      messagingClient: mockMessaging,
+      nowMs: 1700000000000
+    });
+    assert.strictEqual(resDup.skipped, true);
+    assert.strictEqual(sentPayloads.length, 1);
+
+    // 3. Nobody permission skipped
+    const resNobody = await onStoryMentionCreatedCore({
+      storyId: 's1',
+      mentionId: 'men2',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uNobody' },
+      eventId: 'evt_m2',
+      firestore: db,
+      messagingClient: mockMessaging
+    });
+    assert.strictEqual(resNobody.reason, 'mention_permission_nobody');
+
+    // 4. Following-only permission skipped when not following
+    const resFollow = await onStoryMentionCreatedCore({
+      storyId: 's1',
+      mentionId: 'men3',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uFollowOnly' },
+      eventId: 'evt_m3',
+      firestore: db,
+      messagingClient: mockMessaging
+    });
+    assert.strictEqual(resFollow.reason, 'mention_permission_not_following');
+
+    // 5. Expired story skipped
+    const resExp = await onStoryMentionCreatedCore({
+      storyId: 's_exp',
+      mentionId: 'men4',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uB' },
+      eventId: 'evt_m4',
+      firestore: db,
+      messagingClient: mockMessaging,
+      nowMs: 2000
+    });
+    assert.strictEqual(resExp.reason, 'story_expired');
+  });
+
+  await test('21. onStoryMentionCreatedCore never notifies unauthorized recipients (hiddenFrom, close_friends, followers/private)', async () => {
+    const db = createMockFirestore({
+      'users/uA': { uid: 'uA', username: 'creator_a', is_private: true },
+      'users/uB': { uid: 'uB', fcmTokens: ['tokB'], notifyActivity: true, storyMentionPermission: 'everyone' },
+      'users/uC': { uid: 'uC', fcmTokens: ['tokC'], notifyActivity: true, storyMentionPermission: 'everyone' },
+      'followers/uA/userFollowers/uB': { uid: 'uB' },
+      'stories/s_hidden': { authorId: 'uA', audience: 'everyone', hiddenFrom: ['uB'], isArchived: false },
+      'stories/s_cf': { authorId: 'uA', audience: 'close_friends', isArchived: false },
+      'stories/s_priv': { authorId: 'uA', audience: 'everyone', isArchived: false }
+    });
+
+    const sent = [];
+    const mockMessaging = {
+      async sendEachForMulticast({ tokens, data }) {
+        sent.push({ tokens, data });
+        return { successCount: tokens.length, failureCount: 0, responses: tokens.map(() => ({ success: true })) };
+      }
+    };
+
+    const rHidden = await onStoryMentionCreatedCore({
+      storyId: 's_hidden',
+      mentionId: 'm_h',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uB' },
+      eventId: 'evt_h',
+      firestore: db,
+      messagingClient: mockMessaging
+    });
+    assert.strictEqual(rHidden.reason, 'hidden_from_recipient');
+
+    const rCf = await onStoryMentionCreatedCore({
+      storyId: 's_cf',
+      mentionId: 'm_cf',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uB' },
+      eventId: 'evt_cf',
+      firestore: db,
+      messagingClient: mockMessaging
+    });
+    assert.strictEqual(rCf.reason, 'not_close_friend');
+
+    const rPrivC = await onStoryMentionCreatedCore({
+      storyId: 's_priv',
+      mentionId: 'm_pc',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uC' },
+      eventId: 'evt_pc',
+      firestore: db,
+      messagingClient: mockMessaging
+    });
+    assert.strictEqual(rPrivC.reason, 'not_follower');
+    assert.strictEqual(sent.length, 0);
+
+    const rPrivB = await onStoryMentionCreatedCore({
+      storyId: 's_priv',
+      mentionId: 'm_pb',
+      mentionData: { authorId: 'uA', mentionedUserId: 'uB' },
+      eventId: 'evt_pb',
+      firestore: db,
+      messagingClient: mockMessaging
+    });
+    assert.strictEqual(rPrivB.skipped, false);
+    assert.strictEqual(sent.length, 1);
   });
 
   console.log(`RESULTS: ${passed} PASSED, 0 FAILED`);

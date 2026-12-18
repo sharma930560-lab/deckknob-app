@@ -80,19 +80,31 @@ class UpdateCenterViewModel @Inject constructor(
         }
     }
 
-    fun startDownload() {
-        val info = _updateInfo.value ?: return
-        if (info.apkUrl.isBlank()) {
+    fun startDownload(
+        fallbackApkUrl: String = "",
+        fallbackVersionCode: Int = 0,
+        fallbackSha256: String = ""
+    ) {
+        val info = _updateInfo.value
+        val targetUrl = info?.apkUrl?.takeIf { it.isNotBlank() } ?: fallbackApkUrl.trim()
+        val targetSha256 = info?.apkSha256?.takeIf { it.isNotBlank() } ?: fallbackSha256.trim()
+        val targetVersionCode = info?.latestVersionCode?.takeIf { it > 0 } ?: fallbackVersionCode
+
+        if (targetUrl.isBlank()) {
             errorMessage = "No direct APK asset available for this release."
+            return
+        }
+        if (!targetUrl.startsWith("https://", ignoreCase = true)) {
+            errorMessage = "Invalid update URL: HTTPS is required."
             return
         }
 
         viewModelScope.launch {
             errorMessage = null
             downloadManager.downloadAndVerifyApk(
-                downloadUrl = info.apkUrl,
-                expectedSha256 = info.apkSha256,
-                expectedVersionCode = info.latestVersionCode
+                downloadUrl = targetUrl,
+                expectedSha256 = targetSha256,
+                expectedVersionCode = targetVersionCode
             ).collect { progress ->
                 _downloadProgress.value = progress
                 if (progress.state == DownloadState.READY_TO_INSTALL && progress.downloadedFile != null) {

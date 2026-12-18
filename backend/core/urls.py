@@ -19,6 +19,7 @@ urlpatterns = [
     path('api/', include('stories.urls')),
     path('api/', include('notifications.urls')),
     path('api/', include('explore.urls')),
+    path('api/', include('music_studio.urls')),
     # Instagram OAuth
     path('api/instagram/connect/',    InstagramConnectView.as_view(),    name='ig_connect'),
     path('api/instagram/callback/',   InstagramCallbackView.as_view(),   name='ig_callback'),

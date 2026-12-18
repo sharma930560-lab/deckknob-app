@@ -164,6 +164,17 @@ export default function Login() {
               Create an account
             </Link>
           </p>
+
+          <div className="mt-5 pt-4 border-t border-white/[0.06] text-center">
+            <Link
+              to="/dj-course"
+              className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-[#DFE104] transition-colors"
+            >
+              <span>Explore our</span>
+              <span className="font-bold text-[#DFE104] underline underline-offset-4">DJ Training Course</span>
+              <span aria-hidden="true">→</span>
+            </Link>
+          </div>
         </div>
       </section>
     </div>

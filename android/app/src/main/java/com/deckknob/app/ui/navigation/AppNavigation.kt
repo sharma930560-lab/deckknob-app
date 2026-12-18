@@ -9,10 +9,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.deckknob.app.BuildConfig
 import com.deckknob.app.ui.auth.LoginScreen
 import com.deckknob.app.ui.auth.RegisterScreen
 import com.deckknob.app.ui.main.MainScreen
 import com.deckknob.app.ui.onboarding.OnboardingScreen
+import com.deckknob.app.ui.settings.MandatoryUpdateScreen
 import com.deckknob.app.util.DeckKnobLogger
 
 @Composable
@@ -22,6 +24,35 @@ fun AppNavigation(
 ) {
     val navController = rememberNavController()
     val authState by viewModel.authState.collectAsState()
+    val remoteConfig by viewModel.remoteConfig.collectAsState()
+    val rootLifecycleOwner = LocalLifecycleOwner.current
+
+    // Refresh central update policy on startup & every return from background/installer
+    DisposableEffect(rootLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshRemoteConfig()
+            }
+        }
+        rootLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            rootLifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val installedVersionCode = remember(context) {
+        com.deckknob.app.util.ApkSecurityVerifier.getInstalledVersionCode(context)
+    }
+
+    // Global Mandatory Update Gate: blocks login, main app, deep links, and account switching
+    if (remoteConfig.isMandatoryUpdateRequired(installedVersionCode)) {
+        MandatoryUpdateScreen(
+            config = remoteConfig,
+            onRecheckPolicy = { viewModel.refreshRemoteConfig() }
+        )
+        return
+    }
 
     var wasAuthenticated by remember { mutableStateOf<Boolean?>(null) }
 

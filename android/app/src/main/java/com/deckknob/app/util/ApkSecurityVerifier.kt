@@ -61,10 +61,17 @@ object ApkSecurityVerifier {
         context: Context,
         apkFile: File,
         expectedSha256: String = "",
-        installedVersionCode: Int = 0
+        installedVersionCode: Int = 0,
+        expectedVersionCode: Int = 0,
+        expectedVersionName: String = ""
     ): SecurityVerificationResult {
         if (!apkFile.exists() || apkFile.length() == 0L) {
             return SecurityVerificationResult.Failure("APK file does not exist or is empty.")
+        }
+
+        if (expectedSha256.isNotBlank() && !ReleaseReadinessValidator.isValidSha256Format(expectedSha256)) {
+            apkFile.delete()
+            return SecurityVerificationResult.Failure("Invalid SHA-256 checksum format in release metadata.")
         }
 
         val fileSha256 = computeSha256(apkFile)
@@ -100,7 +107,7 @@ object ApkSecurityVerifier {
             )
         }
 
-        // 2. Anti-downgrade protection
+        // 2. Anti-downgrade & version metadata verification
         val apkVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archiveInfo.longVersionCode.toInt()
         } else {
@@ -113,6 +120,36 @@ object ApkSecurityVerifier {
             return SecurityVerificationResult.Failure(
                 "Anti-downgrade protection: Cannot install version $apkVersionCode over existing version $installedVersionCode."
             )
+        }
+
+        if (expectedVersionCode > 0 && apkVersionCode != expectedVersionCode) {
+            apkFile.delete()
+            return SecurityVerificationResult.Failure(
+                "Release metadata mismatch: Expected versionCode $expectedVersionCode, got $apkVersionCode."
+            )
+        }
+
+        val apkVersionName = archiveInfo.versionName ?: ""
+        if (apkVersionName.isBlank()) {
+            apkFile.delete()
+            return SecurityVerificationResult.Failure("Invalid APK metadata: versionName is missing.")
+        }
+
+        if (expectedVersionName.isNotBlank() && apkVersionName != expectedVersionName) {
+            apkFile.delete()
+            return SecurityVerificationResult.Failure(
+                "Release metadata mismatch: Expected versionName $expectedVersionName, got $apkVersionName."
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val minSdk = archiveInfo.applicationInfo?.minSdkVersion ?: 1
+            if (minSdk > Build.VERSION.SDK_INT) {
+                apkFile.delete()
+                return SecurityVerificationResult.Failure(
+                    "Incompatible APK: requires Android API $minSdk, device is API ${Build.VERSION.SDK_INT}."
+                )
+            }
         }
 
         // 3. Signing Certificate Verification
@@ -189,6 +226,29 @@ object ApkSecurityVerifier {
             getSignatures(info)
         } catch (e: Exception) {
             emptyList()
+        }
+    }
+
+    fun getInstalledVersionCode(context: Context): Int {
+        return try {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode
+            }
+        } catch (_: Exception) {
+            com.deckknob.app.BuildConfig.VERSION_CODE
+        }
+    }
+
+    fun getInstalledVersionName(context: Context): String {
+        return try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                ?: com.deckknob.app.BuildConfig.VERSION_NAME
+        } catch (_: Exception) {
+            com.deckknob.app.BuildConfig.VERSION_NAME
         }
     }
 

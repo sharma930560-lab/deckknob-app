@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     'stories',
     'notifications',
     'explore',
+    'music_studio',
 ]
 
 MIDDLEWARE = [
@@ -117,6 +118,7 @@ CORS_ALLOW_HEADERS = [
     'origin',
     'user-agent',
     'x-csrftoken',
+    'x-firebase-auth',
     'x-requested-with',
 ]
 if DEBUG:
@@ -139,11 +141,14 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',
-        'rest_framework.throttling.UserRateThrottle'
+        'rest_framework.throttling.UserRateThrottle',
+        'rest_framework.throttling.ScopedRateThrottle',
     ],
     'DEFAULT_THROTTLE_RATES': {
         'anon': '500/day',
-        'user': '10000/day'
+        'user': '10000/day',
+        'auth': '30/minute',
+        'upload': '60/hour',
     },
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,

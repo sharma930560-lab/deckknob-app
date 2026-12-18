@@ -41,8 +41,9 @@ class FeedViewModel @Inject constructor(
     var isLoading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
-    // Genre Filtering
+    // Genre & Hashtag Filtering
     var activeGenre by mutableStateOf("All")
+    var activeHashtag by mutableStateOf<String?>(null)
 
     // Editorial Upcoming Events
     var upcomingEvents by mutableStateOf<List<EventDto>>(emptyList())
@@ -71,6 +72,7 @@ class FeedViewModel @Inject constructor(
     var isLoadingComments by mutableStateOf(false)
     var isSubmittingComment by mutableStateOf(false)
     var newCommentText by mutableStateOf("")
+    var newCommentGifUri by mutableStateOf<Uri?>(null)
 
     init {
         loadFeed()
@@ -78,6 +80,26 @@ class FeedViewModel @Inject constructor(
         loadSceneRadar()
         loadNotifications()
         observeSocialSync()
+        observeLikeSync()
+    }
+
+    private fun observeLikeSync() {
+        viewModelScope.launch {
+            postRepository.postLikeState.collect { updates ->
+                if (updates.isEmpty()) return@collect
+                posts = posts.map { p ->
+                    val upd = updates[p.id]
+                    if (upd != null && (p.isLiked != upd.first || p.likesCount != upd.second)) {
+                        p.copy(likesCount = upd.second).apply {
+                            isLiked = upd.first
+                            isBookmarked = p.isBookmarked
+                        }
+                    } else {
+                        p
+                    }
+                }
+            }
+        }
     }
 
     private fun observeSocialSync() {
@@ -94,27 +116,29 @@ class FeedViewModel @Inject constructor(
 
     val filteredPosts: List<PostDto>
         get() {
-            if (activeGenre == "All") return posts
+            val tagFilter = activeHashtag?.trim()?.lowercase()?.removePrefix("#")
+            val byTag = if (!tagFilter.isNullOrBlank()) {
+                posts.filter { p ->
+                    p.caption.lowercase().contains("#$tagFilter") ||
+                        p.caption.lowercase().contains(tagFilter)
+                }
+            } else {
+                posts
+            }
+            if (activeGenre == "All") return byTag
             val kw = activeGenre.lowercase().replace(" ", "")
             val kw2 = activeGenre.lowercase()
-            return posts.filter { p ->
-                val cap = p.caption.lowercase()
-                cap.contains(kw) || cap.contains(kw2) || cap.contains("#$kw")
+            val aliases = when (kw2) {
+                "drum & bass" -> listOf("drum & bass", "drum&bass", "drum and bass", "dnb", "#dnb")
+                "afro house" -> listOf("afro house", "afrohouse", "#afrohouse")
+                else -> listOf(kw, kw2, "#$kw")
             }
-            viewModelScope.launch {
-            postRepository.postLikeState.collect { updates ->
-                if (updates.isEmpty()) return@collect
-                posts = posts.map { p ->
-                    val upd = updates[p.id]
-                    if (upd != null && (p.isLiked != upd.first || p.likesCount != upd.second)) {
-                        p.copy(likesCount = upd.second).apply { isLiked = upd.first }
-                    } else {
-                        p
-                    }
-                }
+            return byTag.filter { p ->
+                val cap = p.caption.lowercase()
+                val musicTitle = p.music?.title?.lowercase().orEmpty()
+                aliases.any { alias -> cap.contains(alias) || musicTitle.contains(alias) }
             }
         }
-    }
 
     fun loadFeed() {
         viewModelScope.launch {
@@ -270,6 +294,7 @@ class FeedViewModel @Inject constructor(
     fun openComments(postId: String) {
         activeCommentPostId = postId
         newCommentText = ""
+        newCommentGifUri = null
         viewModelScope.launch {
             isLoadingComments = true
             val res = postRepository.getComments(postId)
@@ -283,16 +308,18 @@ class FeedViewModel @Inject constructor(
         activeCommentPostId = null
         comments = emptyList()
         newCommentText = ""
+        newCommentGifUri = null
     }
 
-    fun addComment(postId: String, text: String) {
-        if (text.trim().isEmpty() || isSubmittingComment) return
+    fun addComment(postId: String, text: String, gifUri: Uri? = newCommentGifUri) {
+        if ((text.trim().isEmpty() && gifUri == null) || isSubmittingComment) return
         viewModelScope.launch {
             isSubmittingComment = true
-            val res = postRepository.addComment(postId, text)
+            val res = postRepository.addComment(postId, text, gifUri)
             res.onSuccess { newComment ->
                 comments = comments + newComment
                 newCommentText = ""
+                newCommentGifUri = null
                 posts = posts.map {
                     if (it.id == postId) it.copy(commentsCount = it.commentsCount + 1).apply { isLiked = it.isLiked; isBookmarked = it.isBookmarked } else it
                 }

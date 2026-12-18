@@ -54,6 +54,9 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector)
         fun createRoute(postId: String) = if (postId.isNotBlank()) "post_detail/$postId" else "feed"
     }
 
+    /** Music Studio: Audio Upload, Key/BPM Analysis & Vocal/Instrumental Separation. */
+    object MusicStudio : Screen("music_studio", "Music Studio", Icons.Default.GraphicEq)
+
     companion object {
         val Klyps: Screen get() = Reels
     }

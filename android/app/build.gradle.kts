@@ -11,12 +11,15 @@ android {
     namespace = "com.deckknob.app"
     compileSdk = 34
 
+    val overrideVersionCode = (project.findProperty("DECKKNOB_VERSION_CODE") as? String)?.toIntOrNull()
+    val overrideVersionName = (project.findProperty("DECKKNOB_VERSION_NAME") as? String)?.takeIf { it.isNotBlank() }
+
     defaultConfig {
         applicationId = "com.deckknob.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = overrideVersionCode ?: 6
+        versionName = overrideVersionName ?: "1.0.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -31,6 +34,16 @@ android {
     val prodApiUrl = (project.findProperty("DECKKNOB_PROD_API_URL") as? String)
         ?: System.getenv("DECKKNOB_PROD_API_URL")
         ?: "https://api.deckknob.com/"
+
+    val giphyApiKey = (project.findProperty("GIPHY_API_KEY") as? String)
+        ?: System.getenv("GIPHY_API_KEY")
+        ?: ""
+    val tenorApiKey = (project.findProperty("TENOR_API_KEY") as? String)
+        ?: System.getenv("TENOR_API_KEY")
+        ?: ""
+    val enablePrivateDisappearingMedia = ((project.findProperty("ENABLE_PRIVATE_DISAPPEARING_MEDIA") as? String)
+        ?: System.getenv("ENABLE_PRIVATE_DISAPPEARING_MEDIA")
+        ?: "false").toBoolean()
 
     signingConfigs {
         create("release") {
@@ -56,14 +69,32 @@ android {
     buildTypes {
         debug {
             buildConfigField("String", "BASE_URL", "\"$devApiUrl\"")
+            buildConfigField("String", "GIPHY_API_KEY", "\"$giphyApiKey\"")
+            buildConfigField("String", "TENOR_API_KEY", "\"$tenorApiKey\"")
+            buildConfigField("Boolean", "ENABLE_PRIVATE_DISAPPEARING_MEDIA", "$enablePrivateDisappearingMedia")
+            buildConfigField("Boolean", "USE_STAGING_FIRESTORE_EMULATOR", "false")
         }
         release {
             buildConfigField("String", "BASE_URL", "\"$prodApiUrl\"")
+            buildConfigField("String", "GIPHY_API_KEY", "\"$giphyApiKey\"")
+            buildConfigField("String", "TENOR_API_KEY", "\"$tenorApiKey\"")
+            buildConfigField("Boolean", "ENABLE_PRIVATE_DISAPPEARING_MEDIA", "$enablePrivateDisappearingMedia")
+            buildConfigField("Boolean", "USE_STAGING_FIRESTORE_EMULATOR", "false")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            }
+        }
+        create("staging") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("String", "BASE_URL", "\"$devApiUrl\"")
+            buildConfigField("Boolean", "USE_STAGING_FIRESTORE_EMULATOR", "true")
             val releaseSigning = signingConfigs.getByName("release")
             if (releaseSigning.storeFile != null) {
                 signingConfig = releaseSigning
@@ -112,6 +143,7 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
+    implementation(libs.coil.gif)
 
     // Firebase
     implementation(platform(libs.firebase.bom))

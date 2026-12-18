@@ -2,7 +2,17 @@ package com.deckknob.app.ui.profile
 
 import kotlinx.coroutines.tasks.await
 
+import android.content.ContentValues
+import android.content.Context
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URL
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +30,7 @@ import com.deckknob.app.data.model.PostDto
 import com.deckknob.app.data.model.ReelDto
 import com.deckknob.app.data.model.UserDto
 import com.deckknob.app.data.repository.AuthRepository
+import com.deckknob.app.data.repository.DJTrackRepository
 import com.deckknob.app.data.repository.PostRepository
 import com.deckknob.app.data.repository.ReelRepository
 import com.deckknob.app.data.repository.SocialRepository
@@ -35,7 +46,9 @@ class ProfileViewModel @Inject constructor(
     private val reelRepository: ReelRepository,
     private val storageRepository: StorageRepository,
     private val djCalendarRepository: DJCalendarRepository,
-    private val socialRepository: SocialRepository
+    private val socialRepository: SocialRepository,
+    private val djTrackRepository: DJTrackRepository,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
     var currentUser by mutableStateOf<UserDto?>(null)
@@ -76,7 +89,9 @@ class ProfileViewModel @Inject constructor(
     var newDemoAudioUri by mutableStateOf<Uri?>(null)
     var newDemoFileName by mutableStateOf("")
     var newDemoFileSizeMb by mutableStateOf("")
+    var newDemoAllowDownload by mutableStateOf(false)
     var isUploadingDemo by mutableStateOf(false)
+    var isDownloadingTrackId by mutableStateOf<String?>(null)
     var activePlayingTrackUrl by mutableStateOf<String?>(null)
 
     // Follow List Sheet State (Feature C)
@@ -446,16 +461,16 @@ class ProfileViewModel @Inject constructor(
             isUploadingDemo = true
             error = null
             try {
-                val uploadResult = storageRepository.uploadFile(uri, "demos/$uid", "demo")
-                val downloadUrl = uploadResult.getOrThrow()
-
-                val newTrack = DemoTrackDto(
-                    id = "trk_${System.currentTimeMillis()}",
+                val uploadResult = djTrackRepository.uploadTrack(
+                    context = appContext,
+                    uri = uri,
                     title = newDemoTitle.trim(),
-                    audioUrl = downloadUrl,
+                    genre = newDemoKey.trim(),
                     bpm = newDemoBpm.toIntOrNull(),
-                    key = newDemoKey.trim().ifEmpty { null }
+                    allowDownload = newDemoAllowDownload,
+                    isPublic = true
                 )
+                val newTrack = uploadResult.getOrThrow()
 
                 val currentLists = demoPlaylists.toMutableList()
                 if (currentLists.isEmpty()) {
@@ -485,6 +500,7 @@ class ProfileViewModel @Inject constructor(
                     newDemoAudioUri = null
                     newDemoFileName = ""
                     newDemoFileSizeMb = ""
+                    newDemoAllowDownload = false
                     successMessage = "Demo track published to DJ Sets!"
                 } else {
                     error = updateRes.exceptionOrNull()?.message ?: "Could not save demo playlist"
@@ -493,6 +509,92 @@ class ProfileViewModel @Inject constructor(
                 error = e.localizedMessage ?: "Failed to upload demo audio"
             }
             isUploadingDemo = false
+        }
+    }
+
+    fun toggleTrackDownloadPermission(playlistId: String, trackId: String) {
+        if (isOtherUser) return
+        val existingTrack = demoPlaylists
+            .firstOrNull { it.id == playlistId }
+            ?.tracks
+            ?.firstOrNull { it.id == trackId }
+            ?: return
+        val targetAllow = !existingTrack.allowDownload
+        viewModelScope.launch {
+            if (existingTrack.isProxyTrack) {
+                val patchRes = djTrackRepository.updatePermissions(trackId, allowDownload = targetAllow)
+                if (patchRes.isFailure) {
+                    error = patchRes.exceptionOrNull()?.message ?: "Could not update backend download permission"
+                    return@launch
+                }
+            }
+            val updated = demoPlaylists.map { playlist ->
+                if (playlist.id == playlistId) {
+                    playlist.copy(
+                        tracks = playlist.tracks.map { t ->
+                            if (t.id == trackId) t.copy(allowDownload = targetAllow) else t
+                        }
+                    )
+                } else {
+                    playlist
+                }
+            }
+            val res = authRepository.updateDemoPlaylists(updated)
+            if (res.isSuccess) {
+                demoPlaylists = updated
+                successMessage = if (targetAllow) "Fans can now download this track" else "Downloads disabled by DJ"
+            } else {
+                error = res.exceptionOrNull()?.message ?: "Could not update download setting"
+            }
+        }
+    }
+
+    fun downloadTrack(track: DemoTrackDto) {
+        if (!track.allowDownload && isOtherUser) {
+            error = "Downloads are disabled by the DJ for this track."
+            return
+        }
+        if (track.audioUrl.isBlank()) {
+            error = "Track audio URL is unavailable"
+            return
+        }
+        viewModelScope.launch {
+            isDownloadingTrackId = track.id
+            error = null
+            try {
+                if (track.isProxyTrack || track.audioUrl.contains("/api/users/dj-tracks/")) {
+                    djTrackRepository.downloadTrack(appContext, track.id, track.title, track.format).getOrThrow()
+                } else {
+                    val safeTitle = track.title.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "deckknob_track" }
+                    val ext = track.format.ifBlank { "mp3" }
+                    val fileName = "${safeTitle}.$ext"
+                    withContext(Dispatchers.IO) {
+                        val bytes = URL(track.audioUrl).openStream().use { it.readBytes() }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            val values = ContentValues().apply {
+                                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                                put(MediaStore.Downloads.MIME_TYPE, "audio/mpeg")
+                                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DECKKNOB")
+                            }
+                            val resolver = appContext.contentResolver
+                            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                                ?: throw IllegalStateException("Could not create download entry")
+                            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                ?: throw IllegalStateException("Could not open download stream")
+                        } else {
+                            val dir = File(
+                                appContext.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: appContext.filesDir,
+                                "DECKKNOB"
+                            ).apply { mkdirs() }
+                            File(dir, fileName).writeBytes(bytes)
+                        }
+                    }
+                }
+                successMessage = "Saved ${track.title} to Downloads"
+            } catch (e: Exception) {
+                error = e.localizedMessage ?: "Failed to download track"
+            }
+            isDownloadingTrackId = null
         }
     }
 

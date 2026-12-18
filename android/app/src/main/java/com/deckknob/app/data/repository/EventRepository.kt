@@ -21,10 +21,11 @@ class EventRepository @Inject constructor(
     private val storageRepository: StorageRepository
 ) {
     /**
-     * Real-time reactive flow of active events listening to Cloud Firestore snapshots.
-     * Automatically filters out trashed or deleted events.
+     * Real-time reactive flow of events listening to Cloud Firestore snapshots.
+     * Automatically hides trashed events and expired events for all non-creators,
+     * while keeping expired events visible only to the creator who uploaded them.
      */
-    fun getEventsFlow(): Flow<List<EventDto>> = callbackFlow {
+    fun getEventsFlow(includeExpiredForOwner: Boolean = true): Flow<List<EventDto>> = callbackFlow {
         val listenerRegistration = firestore.collection("events")
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(50)
@@ -35,9 +36,15 @@ class EventRepository @Inject constructor(
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    val events = snapshot.toObjects(EventDto::class.java)
-                        .filter { it.status != "trashed" }
-                    DeckKnobLogger.d(DeckKnobLogger.Tag.FIRESTORE, "getEventsFlow received ${events.size} active events")
+                    val currentUid = auth.currentUser?.uid
+                    val rawEvents = snapshot.documents.mapNotNull { doc ->
+                        doc.toObject(EventDto::class.java)?.copy(id = doc.id)
+                    }
+                    autoExpireOwnedEventsIfNeeded(rawEvents, currentUid)
+                    val events = rawEvents.filter {
+                        isEventVisibleToUser(it, currentUid, includeExpiredForOwner)
+                    }
+                    DeckKnobLogger.d(DeckKnobLogger.Tag.FIRESTORE, "getEventsFlow received ${events.size} visible events")
                     trySend(events)
                 }
             }
@@ -46,20 +53,66 @@ class EventRepository @Inject constructor(
         }
     }
 
-    suspend fun getEvents(limit: Long = 20): Result<List<EventDto>> {
+    suspend fun getEvents(limit: Long = 20, includeExpiredForOwner: Boolean = false): Result<List<EventDto>> {
         return try {
+            val currentUid = auth.currentUser?.uid
             val snapshot = firestore.collection("events")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .limit(limit)
                 .get()
                 .await()
-            val events = snapshot.toObjects(EventDto::class.java)
-                .filter { it.status != "trashed" }
-            DeckKnobLogger.d(DeckKnobLogger.Tag.FIRESTORE, "getEvents fetched ${events.size} active events")
+            val rawEvents = snapshot.documents.mapNotNull { doc ->
+                doc.toObject(EventDto::class.java)?.copy(id = doc.id)
+            }
+            autoExpireOwnedEventsIfNeeded(rawEvents, currentUid)
+            val events = rawEvents.filter {
+                isEventVisibleToUser(it, currentUid, includeExpiredForOwner)
+            }
+            DeckKnobLogger.d(DeckKnobLogger.Tag.FIRESTORE, "getEvents fetched ${events.size} visible events")
             Result.success(events)
         } catch (e: Exception) {
             DeckKnobLogger.w(DeckKnobLogger.Tag.FIRESTORE, "getEvents query failed: ${e.message}", e)
             Result.failure(e)
+        }
+    }
+
+    private fun autoExpireOwnedEventsIfNeeded(events: List<EventDto>, currentUid: String?) {
+        if (currentUid.isNullOrBlank()) return
+        val now = System.currentTimeMillis()
+        events.forEach { event ->
+            if (event.id.isNotBlank() &&
+                event.authorId == currentUid &&
+                !event.status.equals("expired", ignoreCase = true) &&
+                !event.status.equals("trashed", ignoreCase = true) &&
+                event.isExpired(now)
+            ) {
+                firestore.collection("events").document(event.id)
+                    .update(
+                        mapOf(
+                            "status" to "expired",
+                            "expiredAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+            }
+        }
+    }
+
+    companion object {
+        fun isEventVisibleToUser(
+            event: EventDto,
+            currentUid: String?,
+            includeExpiredForOwner: Boolean = true,
+            nowMillis: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (event.status.equals("trashed", ignoreCase = true)) {
+                return false
+            }
+            if (event.isExpired(nowMillis)) {
+                return includeExpiredForOwner &&
+                    !currentUid.isNullOrBlank() &&
+                    event.authorId == currentUid
+            }
+            return true
         }
     }
 
@@ -207,12 +260,17 @@ class EventRepository @Inject constructor(
             if (!docSnap.exists()) {
                 return Result.failure(NoSuchElementException("Event not found"))
             }
-            val event = docSnap.toObject(EventDto::class.java)
+            val event = docSnap.toObject(EventDto::class.java)?.copy(id = docSnap.id)
                 ?: return Result.failure(IllegalStateException("Failed to parse event data"))
-            if (event.status == "trashed") {
+            if (event.status.equals("trashed", ignoreCase = true)) {
                 return Result.failure(NoSuchElementException("Event has been deleted"))
             }
-            Result.success(event.copy(id = docSnap.id))
+            val currentUid = auth.currentUser?.uid
+            if (event.isExpired() && event.authorId != currentUid) {
+                return Result.failure(NoSuchElementException("This event has expired"))
+            }
+            autoExpireOwnedEventsIfNeeded(listOf(event), currentUid)
+            Result.success(event)
         } catch (e: Exception) {
             Result.failure(e)
         }

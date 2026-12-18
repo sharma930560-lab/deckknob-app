@@ -125,7 +125,8 @@ class AppUpdateRepository @Inject constructor(
             }
             // Strict anti-downgrade: an update is ONLY available if published versionCode is strictly greater
             val isAvailable = versionStatus == com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
-            val isMandatory = BuildConfig.VERSION_CODE < remoteConfig.minSupportedVersionCode
+            val isMandatory = remoteConfig.isMandatoryUpdateRequired(BuildConfig.VERSION_CODE)
+            val resolvedApkUrl = if (apkUrl.isNotBlank()) apkUrl else if (remoteConfig.hasValidHttpsUpdateUrl()) remoteConfig.updateUrl.trim() else ""
 
             val statusMsg = when (versionStatus) {
                 com.deckknob.app.data.model.update.VersionStatus.AHEAD_OF_RELEASE ->
@@ -148,7 +149,7 @@ class AppUpdateRepository @Inject constructor(
                 newFeatures = changelog.features,
                 bugFixes = changelog.fixes,
                 improvements = changelog.improvements,
-                apkUrl = if (isAvailable) apkUrl else "", // Never expose APK URL for downgrades
+                apkUrl = if (isAvailable || isMandatory) resolvedApkUrl else "", // Never expose APK URL for downgrades
                 apkSize = if (isAvailable) apkSize else 0L,
                 apkSha256 = if (isAvailable) parsedSha256 else "",
                 isUpdateAvailable = isAvailable,
@@ -178,7 +179,8 @@ class AppUpdateRepository @Inject constructor(
             else -> com.deckknob.app.data.model.update.VersionStatus.AHEAD_OF_RELEASE
         }
         val isAvailable = versionStatus == com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
-        val isMandatory = BuildConfig.VERSION_CODE < config.minSupportedVersionCode
+        val isMandatory = config.isMandatoryUpdateRequired(BuildConfig.VERSION_CODE)
+        val fallbackApkUrl = if (config.hasValidHttpsUpdateUrl()) config.updateUrl.trim() else ""
 
         val statusMsg = if (errorReason.isNotBlank()) {
             "Cached: $errorReason"
@@ -203,7 +205,7 @@ class AppUpdateRepository @Inject constructor(
             newFeatures = listOf("Group Chat messaging", "Real-time chat keyboard adjustments"),
             bugFixes = listOf("Profile follow counters accuracy fix", "Window Soft Input panning fix"),
             improvements = listOf("Real-time Firestore sync", "Optimized media playback"),
-            apkUrl = "",
+            apkUrl = fallbackApkUrl,
             apkSize = 0L,
             apkSha256 = "",
             isUpdateAvailable = isAvailable,

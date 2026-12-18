@@ -4,19 +4,18 @@ This file serves as the memory layer tracking the implementation state across DE
 
 ## Active Objective
 
-DECKKNOB 5-Module System Enhancement, Stabilization & 100% Feature Parity Audit:
-
-- **Module 1: Tap-Position-Aware Fire Reaction Animation** (Android & Web): Exact tap-offset coordinates, boundary clamping, 3D flame burst.
-- **Module 2: Complete Event Management, Edit/Delete & Real-Time Sync** (Android & Web): Owner-only 3-dot menu, edit sheet with pre-filled fields, delete confirmation dialog, real-time Firestore `onSnapshot`/`Flow` sync.
-- **Module 3: Project-Wide Error Audit & Edit Profile Storage Root-Cause Fix**: Prevented remote URL re-upload, added explicit `StorageMetadata` contentType, atomic stream uploads, and error code `-13010` mapping.
-- **Module 4: Fix Klyps Thumbnails + Complete Hashtags**: Coil `VideoFrameDecoder`, `MediaMetadataRetriever` first-frame extraction, branded DJ vinyl fallback, case-insensitive clickable `#hashtag` highlights and search routing.
-- **Module 5: Instagram-Style Story Editor**: Full-screen immersive editor with filter presets (Warm, Cool, Vintage, Mono, Glow), adjustments (brightness slider), custom DJ text overlay stickers, and electronic music soundtrack synchronization.
-- **Module 6: Website-to-Android UI/UX Parity**: Near-black background (`#09090B`), signature yellow accents (`#DFE104`), bold editorial hero typography, kinetic marquee ticker, music-scene category filter chips, Tonight's Gigs carousel, Scene Radar DJ discovery, and Notification Hub bottom sheet.
-- **Module 7: Personal DJ Calendar with Follow-Only Privacy**: 3-tier privacy controls (`Only Me`, `Followers Only`, `Public`), fail-closed follower access verification, confidential schedule notes stripping, and complete architectural separation from public `/events`.
+DECKKNOB v1.0.4 — Final Regression QA & Release Readiness Audit:
+- **Profile Counts Verification:** Root doc counters synchronized with `followers` and `following` subcollections. Live graph hydration verified on emulator screen (1 Followers, 4 Following). Single-click follow/unfollow tested with zero duplicate increments or decrements.
+- **Messaging & Group Chat Parity:** Bidirectional direct messaging, group chat creation, role-based permissions, and chat composer IME window insets verified.
+- **In-App OTA Update Center:** Anti-downgrade evaluation, version detection (v1.0.4 build 5 vs GitHub v1.0.3), and 8 remote feature flags verified.
+- **Release Artifact Integrity:** Signed release candidate APK (`572F3033B5BE6E299525B34BAA0174DDB9D563FF6E22F0C49DAE27675F0E5C6A`) verified via apksigner with production certificate.
 
 ## Current Baseline Verification
 
-- Native Android Unit Tests: 23/23 passing across all test suites (`.\gradlew.bat testDebugUnitTest` in 20s).
+- Native Android Unit Tests: 110/110 passing across all test suites (`.\gradlew.bat testReleaseUnitTest`).
+- Native Android Release APK: Verified at `D:\DECKKNOB\android\release-artifacts\v1.0.4\deckknob-v1.0.4.apk` (22,834,684 bytes).
+- Frontend Web Production Build: `npm run build` passing in 835ms.
+- Live Android Emulator Verification: Successfully installed and tested on `emulator-5554` (Android 16, API 36) with 0 crashes and 0 ANRs.
 - Native Android Build: `app-debug.apk` compiled and packaged cleanly (`.\gradlew.bat assembleDebug` in 3s).
 - Official Android App Icon: Full multi-density adaptive and legacy assets generated (`mipmap-mdpi` through `mipmap-xxxhdpi`, `mipmap-anydpi-v26`). Verified on Android 16 launcher home screen and app drawer.
 - Live Android Emulator Verification: Successfully installed and verified on `emulator-5554` (Android 16, API 36) with 0 crashes.
@@ -77,3 +76,17 @@ DECKKNOB 5-Module System Enhancement, Stabilization & 100% Feature Parity Audit:
 - [x] **Feature 34: Final Pre-Deployment Readiness & Hosting Audit (COMPLETED)**
 - [x] **Feature 35: Event Poster Tap & Dedicated Event Details Screen Navigation (COMPLETED)**
 - [x] **Feature 36: Final Event Regression Test & State Persistence Verification on Android Live Emulator (COMPLETED)**
+- [x] **Feature 37: Social Graph Unification & Bidirectional Follow Records (v1.0.3 COMPLETED)**
+- [x] **Feature 38: Real-Time Direct & Group Chat with Keyboard IME Inset Stabilization (v1.0.4 COMPLETED)**
+- [x] **Feature 39: User Profile Followers/Following Synchronization Fix (100% Verified Live) (COMPLETED)**
+- [x] **Feature 40: In-App OTA Update Center & Smart Release Management (v1.0.4 COMPLETED)**
+  - Dedicated Update Center screen: Profile -> Settings -> App Updates
+  - What's New modal popup with automated first-launch detection & on-demand review
+  - GitHub Releases API integration (`sharma930560-lab/deckknob-app`)
+  - Remote App Config via Firestore `app_config/android` with real-time snapshot listener and fallback
+  - Remote Feature Flags, Emergency Kill-Switches, and Announcement Banner support
+  - Native streaming APK downloader with progress tracking and security verification (SHA-256 + Package Name + Production Keystore Signature + Anti-Downgrade)
+  - Unit Test Suite: 110/110 tests passing (including 15/15 tests in `AppUpdateSecurityTest`)
+  - Final Release Candidate APK SHA-256: `572F3033B5BE6E299525B34BAA0174DDB9D563FF6E22F0C49DAE27675F0E5C6A`
+  - Live Android Emulator Verification on `emulator-5554` (API 36) with zero crashes or ANRs
+  - Fail-closed security defaults, two-account messaging UAT, and package installation verified

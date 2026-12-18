@@ -1,10 +1,13 @@
 package com.deckknob.app.network
 
 import com.deckknob.app.data.session.SessionManager
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,14 +29,23 @@ class AuthInterceptor @Inject constructor(
         val session = runBlocking { sessionManager.activeSession.firstOrNull() }
         val token = session?.accessToken
 
-        if (token.isNullOrEmpty()) {
-            return chain.proceed(originalRequest)
+        val builder = originalRequest.newBuilder()
+        if (!token.isNullOrEmpty()) {
+            builder.header("Authorization", "Bearer $token")
+        } else {
+            val fbToken = try {
+                val user = FirebaseAuth.getInstance().currentUser
+                if (user != null) {
+                    Tasks.await(user.getIdToken(false), 3, TimeUnit.SECONDS)?.token
+                } else null
+            } catch (_: Exception) {
+                null
+            }
+            if (!fbToken.isNullOrEmpty()) {
+                builder.header("X-Firebase-Auth", fbToken)
+            }
         }
 
-        val authenticatedRequest = originalRequest.newBuilder()
-            .header("Authorization", "Bearer $token")
-            .build()
-            
-        return chain.proceed(authenticatedRequest)
+        return chain.proceed(builder.build())
     }
 }

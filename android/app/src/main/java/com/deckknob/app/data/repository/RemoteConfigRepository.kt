@@ -69,8 +69,9 @@ class RemoteConfigRepository @Inject constructor(
                     if (snapshot != null && snapshot.exists()) {
                         try {
                             val parsed = parseSnapshot(snapshot)
-                            _config.value = parsed
-                            persistConfig(parsed)
+                            val merged = preserveMandatoryOnMalformed(current = _config.value, incoming = parsed, snapshot = snapshot)
+                            _config.value = merged
+                            persistConfig(merged)
                         } catch (e: Exception) {
                             DeckKnobLogger.w(DeckKnobLogger.Tag.FIRESTORE, "Failed to parse remote config: ${e.message}")
                         }
@@ -95,9 +96,10 @@ class RemoteConfigRepository @Inject constructor(
             val snapshot = firestore.collection("app_config").document("android").get().await()
             if (snapshot.exists()) {
                 val parsed = parseSnapshot(snapshot)
-                _config.value = parsed
-                persistConfig(parsed)
-                Result.success(parsed)
+                val merged = preserveMandatoryOnMalformed(current = _config.value, incoming = parsed, snapshot = snapshot)
+                _config.value = merged
+                persistConfig(merged)
+                Result.success(merged)
             } else {
                 Result.success(_config.value)
             }
@@ -109,10 +111,29 @@ class RemoteConfigRepository @Inject constructor(
 
     @Suppress("UNCHECKED_CAST")
     private fun parseSnapshot(snapshot: com.google.firebase.firestore.DocumentSnapshot): RemoteAppConfig {
-        val minVer = snapshot.getLong("minSupportedVersionCode")?.toInt() ?: 4
-        val latestVer = snapshot.getLong("latestVersionCode")?.toInt() ?: 5
-        val latestName = snapshot.getString("latestVersionName") ?: "1.0.4"
-        val mandatory = snapshot.getBoolean("mandatoryUpdate") ?: false
+        val minVer = (snapshot.getLong("minimumSupportedVersionCode")
+            ?: snapshot.getLong("minSupportedVersionCode"))?.toInt()?.coerceAtLeast(1) ?: 4
+        val latestVer = snapshot.getLong("latestVersionCode")?.toInt()?.coerceAtLeast(1) ?: 5
+        val latestName = snapshot.getString("latestVersionName")?.takeIf { it.isNotBlank() } ?: "1.0.4"
+        val mandatory = snapshot.getBoolean("forceUpdate")
+            ?: snapshot.getBoolean("mandatoryUpdate")
+            ?: false
+        val policyEnabled = snapshot.getBoolean("enabled") ?: true
+        val updateTitle = snapshot.getString("updateTitle")?.takeIf { it.isNotBlank() }
+            ?: "A new DECKKNOB update is available"
+        val updateMessage = snapshot.getString("updateMessage")?.takeIf { it.isNotBlank() }
+            ?: "Update DECKKNOB to continue using the app."
+        val updateUrl = snapshot.getString("updateUrl")?.trim().orEmpty()
+        val updateSha256 = snapshot.getString("updateSha256")?.trim().orEmpty()
+        val releaseNotes = (snapshot.get("releaseNotes") as? List<*>)
+            ?.mapNotNull { it as? String }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        val updatedAtMs = when (val raw = snapshot.get("updatedAt")) {
+            is com.google.firebase.Timestamp -> raw.toDate().time
+            is Number -> raw.toLong()
+            else -> 0L
+        }
 
         val flagsMap = (snapshot.get("featureFlags") as? Map<String, Boolean>) ?: _config.value.featureFlags
         val killMap = (snapshot.get("emergencyKillSwitches") as? Map<String, Boolean>) ?: _config.value.emergencyKillSwitches
@@ -160,12 +181,46 @@ class RemoteConfigRepository @Inject constructor(
             latestVersionCode = latestVer,
             latestVersionName = latestName,
             mandatoryUpdate = mandatory,
+            updatePolicyEnabled = policyEnabled,
+            updateTitle = updateTitle,
+            updateMessage = updateMessage,
+            updateUrl = updateUrl,
+            updateSha256 = updateSha256,
+            releaseNotes = releaseNotes,
+            updatedAt = updatedAtMs,
             featureFlags = flagsMap,
             emergencyKillSwitches = killMap,
             announcementBanner = banner,
             whatsNew = whatsNew,
             stagedRolloutPercentage = rollout
         )
+    }
+
+    /**
+     * Prevents a malformed or incomplete snapshot (or stale local cache without an explicit server
+     * disable) from silently downgrading an active mandatory update requirement.
+     */
+    private fun preserveMandatoryOnMalformed(
+        current: RemoteAppConfig,
+        incoming: RemoteAppConfig,
+        snapshot: com.google.firebase.firestore.DocumentSnapshot
+    ): RemoteAppConfig {
+        val hasExplicitMandatoryFlag =
+            snapshot.contains("forceUpdate") || snapshot.contains("mandatoryUpdate")
+        val hasExplicitMinVersion =
+            snapshot.contains("minimumSupportedVersionCode") || snapshot.contains("minSupportedVersionCode")
+        val rawMinVer = snapshot.getLong("minimumSupportedVersionCode")
+            ?: snapshot.getLong("minSupportedVersionCode")
+
+        if (current.mandatoryUpdate && current.updatePolicyEnabled) {
+            if (!hasExplicitMandatoryFlag || (hasExplicitMinVersion && (rawMinVer == null || rawMinVer < 1))) {
+                return incoming.copy(
+                    mandatoryUpdate = current.mandatoryUpdate,
+                    minSupportedVersionCode = maxOf(current.minSupportedVersionCode, incoming.minSupportedVersionCode)
+                )
+            }
+        }
+        return incoming
     }
 
     private fun persistConfig(config: RemoteAppConfig) {
