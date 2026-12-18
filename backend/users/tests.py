@@ -1,4 +1,4 @@
-from rest_framework.test import APITestCase
+from rest_framework.test import APITestCase, APITransactionTestCase
 from django.urls import reverse
 from django.contrib.auth import get_user_model
 from rest_framework import status
@@ -99,7 +99,7 @@ class UserProfileSecurityTests(APITestCase):
         self.assertEqual(self.user_a.bio, 'Updated own bio')
 
 
-class DJTrackAuthorizationTests(APITestCase):
+class DJTrackAuthorizationTests(APITransactionTestCase):
     def setUp(self):
         import tempfile
         from django.test import override_settings
@@ -241,7 +241,7 @@ class UserProfileSecurityTests(APITestCase):
         self.assertEqual(self.user_a.bio, 'Updated own bio')
 
 
-class DJTrackAuthorizationTests(APITestCase):
+class DJTrackAuthorizationTests(APITransactionTestCase):
     def setUp(self):
         import tempfile
         from django.test import override_settings

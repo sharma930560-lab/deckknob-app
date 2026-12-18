@@ -19,6 +19,8 @@ from .audio_engine import (
     SUPPORTED_EXTENSIONS,
     AudioValidationError,
     get_music_studio_root,
+    is_analysis_available,
+    is_separation_available,
     safe_join_studio_root,
     validate_and_probe_audio,
 )
@@ -76,6 +78,14 @@ class MusicStudioJobListCreateView(APIView):
         return Response({'jobs': serializer.data})
 
     def post(self, request):
+        if not is_analysis_available():
+            return Response(
+                {
+                    'error': 'Audio analysis worker is not enabled on this core web instance.',
+                    'retryable': False,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         recover_interrupted_jobs_once()
         capacity_err = _check_capacity_or_response(request.user.id)
         if capacity_err is not None:
@@ -193,6 +203,14 @@ class MusicStudioSeparateView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, job_id):
+        if not is_separation_available():
+            return Response(
+                {
+                    'error': 'Demucs vocal/instrumental separation worker is not enabled on this core web instance.',
+                    'retryable': False,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         job = get_object_or_404(MusicStudioJob, id=job_id, user=request.user)
         mode = (request.data.get('mode') or '').strip().lower()
         if mode not in {
@@ -258,6 +276,14 @@ class MusicStudioRetryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, job_id):
+        if not is_analysis_available():
+            return Response(
+                {
+                    'error': 'Audio processing worker is not enabled on this core web instance.',
+                    'retryable': False,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         job = get_object_or_404(MusicStudioJob, id=job_id, user=request.user)
         if job.status not in {MusicStudioJob.STATUS_FAILED, MusicStudioJob.STATUS_CANCELLED}:
             return Response(MusicStudioJobSerializer(job).data)
