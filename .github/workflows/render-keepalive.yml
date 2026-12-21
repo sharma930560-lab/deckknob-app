@@ -1,0 +1,16 @@
+name: Render Backend Keep-Alive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping DECKKNOB Render health endpoint
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" --max-time 55 https://deckknob-backend.onrender.com/api/health/)
+          echo "Render /api/health/ HTTP $status"
+          test "$status" = "200"
