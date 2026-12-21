@@ -9,9 +9,12 @@ import threading
 import time
 import uuid
 
-import psutil
+try:
+    import psutil
+except ImportError:
+    psutil = None
 from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import close_old_connections, connections, transaction
 
 from .audio_engine import (
     AudioValidationError,
@@ -47,6 +50,13 @@ _PROCESS_REGISTRY = {}
 _REGISTRY_LOCK = threading.Lock()
 
 
+def _ensure_fresh_db_connection():
+    close_old_connections()
+    for conn in connections.all(initialized_only=True):
+        if conn.connection is not None and getattr(conn.connection, 'closed', 0):
+            conn.close()
+
+
 def _is_cancelled(job_id) -> bool:
     close_old_connections()
     row = MusicStudioJob.objects.filter(id=job_id).values('cancel_requested', 'status').first()
@@ -76,6 +86,15 @@ def _terminate_process_tree(proc: subprocess.Popen, expected_create_time: float)
     """Terminates a child process and all its descendants safely, guarding against PID reuse."""
     pid = proc.pid
     if not pid or proc.poll() is not None:
+        return
+    if psutil is None:
+        if os.name == 'nt':
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(pid)], capture_output=True, timeout=5)
+        else:
+            try:
+                proc.kill()
+            except Exception:
+                pass
         return
     try:
         p = psutil.Process(pid)
@@ -195,7 +214,7 @@ def _run_separation_subprocess(
         creationflags=creationflags,
     )
     try:
-        create_time = psutil.Process(proc.pid).create_time()
+        create_time = psutil.Process(proc.pid).create_time() if psutil is not None else time.time()
     except Exception:
         create_time = time.time()
 
@@ -211,12 +230,15 @@ def _run_separation_subprocess(
     stop_watcher = threading.Event()
 
     def _cancel_watcher():
-        while not stop_watcher.wait(0.15):
-            if proc.poll() is not None:
-                return
-            if _is_cancelled(job_id):
-                _terminate_process_tree(proc, create_time)
-                return
+        try:
+            while not stop_watcher.wait(0.15):
+                if proc.poll() is not None:
+                    return
+                if _is_cancelled(job_id):
+                    _terminate_process_tree(proc, create_time)
+                    return
+        finally:
+            connections.close_all()
 
     watcher = threading.Thread(target=_cancel_watcher, daemon=True)
     watcher.start()
@@ -345,20 +367,21 @@ def _run_analysis_task(job_id, run_analysis: bool, extract_vocals: bool, extract
                 'Queued for Demucs stem separation...',
                 MusicStudioJob.STATUS_QUEUED,
             )
-            _SEPARATION_EXECUTOR.submit(_run_separation_task, job_id, extract_vocals, extract_instrumental)
+            sep_fut = _SEPARATION_EXECUTOR.submit(_run_separation_task, job_id, extract_vocals, extract_instrumental)
+            _track_future(sep_fut)
         else:
-            with transaction.atomic():
-                if _is_cancelled(job_id):
-                    raise JobCancelledError('Cancelled before completion')
-                MusicStudioJob.objects.filter(
-                    id=job_id,
-                    cancel_requested=False,
-                ).exclude(status=MusicStudioJob.STATUS_CANCELLED).update(
-                    status=MusicStudioJob.STATUS_COMPLETED,
-                    progress=100,
-                    stage_message='Analysis complete',
-                    error_message='',
-                )
+            _ensure_fresh_db_connection()
+            if _is_cancelled(job_id):
+                raise JobCancelledError('Cancelled before completion')
+            MusicStudioJob.objects.filter(
+                id=job_id,
+                cancel_requested=False,
+            ).exclude(status=MusicStudioJob.STATUS_CANCELLED).update(
+                status=MusicStudioJob.STATUS_COMPLETED,
+                progress=100,
+                stage_message='Analysis complete',
+                error_message='',
+            )
     except JobCancelledError:
         MusicStudioJob.objects.filter(id=job_id).update(
             status=MusicStudioJob.STATUS_CANCELLED,
@@ -377,7 +400,7 @@ def _run_analysis_task(job_id, run_analysis: bool, extract_vocals: bool, extract
             error_message=str(exc)[:500],
         )
     finally:
-        close_old_connections()
+        connections.close_all()
 
 
 def _run_separation_task(job_id, extract_vocals: bool, extract_instrumental: bool):
@@ -411,6 +434,7 @@ def _run_separation_task(job_id, extract_vocals: bool, extract_instrumental: boo
             extract_instrumental=extract_instrumental,
         )
 
+        _ensure_fresh_db_connection()
         with transaction.atomic():
             locked_job = MusicStudioJob.objects.select_for_update().get(id=job_id)
             if locked_job.cancel_requested or locked_job.status == MusicStudioJob.STATUS_CANCELLED:
@@ -449,16 +473,74 @@ def _run_separation_task(job_id, extract_vocals: bool, extract_instrumental: boo
             error_message=str(exc)[:500],
         )
     finally:
-        close_old_connections()
+        connections.close_all()
+
+
+_ACTIVE_FUTURES = set()
+_ACTIVE_FUTURES_LOCK = threading.Lock()
+
+
+def _track_future(fut):
+    with _ACTIVE_FUTURES_LOCK:
+        _ACTIVE_FUTURES.add(fut)
+    fut.add_done_callback(lambda f: _untrack_future(f))
+
+
+def _untrack_future(fut):
+    with _ACTIVE_FUTURES_LOCK:
+        _ACTIVE_FUTURES.discard(fut)
+
+
+def wait_for_active_jobs_idle(timeout_sec: float = 15.0) -> None:
+    deadline = time.time() + timeout_sec
+    while time.time() < deadline:
+        with _ACTIVE_FUTURES_LOCK:
+            pending = [f for f in _ACTIVE_FUTURES if not f.done()]
+        if not pending:
+            break
+        time.sleep(0.05)
+
+
+def drain_workers_and_close_connections(timeout_sec: float = 15.0) -> None:
+    """Wait for active worker tasks and ensure all thread-local DB connections are closed."""
+    wait_for_active_jobs_idle(timeout_sec=timeout_sec)
+
+    def _close_on_all_threads(pool, n_workers: int):
+        if n_workers <= 1:
+            try:
+                pool.submit(connections.close_all).result(timeout=5.0)
+            except Exception:
+                pass
+            return
+        barrier = threading.Barrier(n_workers, timeout=2.0)
+
+        def _worker_close():
+            try:
+                barrier.wait()
+            except Exception:
+                pass
+            connections.close_all()
+
+        futs = [pool.submit(_worker_close) for _ in range(n_workers)]
+        for fut in futs:
+            try:
+                fut.result(timeout=5.0)
+            except Exception:
+                pass
+
+    _close_on_all_threads(_ANALYSIS_EXECUTOR, max(1, int(os.environ.get('MUSIC_STUDIO_ANALYSIS_WORKERS', 2))))
+    _close_on_all_threads(_SEPARATION_EXECUTOR, max(1, int(os.environ.get('MUSIC_STUDIO_MAX_CONCURRENT_SEPARATIONS', 1))))
+    connections.close_all()
 
 
 def submit_job(job_id, run_analysis: bool = True, extract_vocals: bool = False, extract_instrumental: bool = False):
     if run_analysis:
-        _ANALYSIS_EXECUTOR.submit(_run_analysis_task, job_id, True, extract_vocals, extract_instrumental)
+        fut = _ANALYSIS_EXECUTOR.submit(_run_analysis_task, job_id, True, extract_vocals, extract_instrumental)
     elif extract_vocals or extract_instrumental:
-        _SEPARATION_EXECUTOR.submit(_run_separation_task, job_id, extract_vocals, extract_instrumental)
+        fut = _SEPARATION_EXECUTOR.submit(_run_separation_task, job_id, extract_vocals, extract_instrumental)
     else:
-        _ANALYSIS_EXECUTOR.submit(_run_analysis_task, job_id, False, False, False)
+        fut = _ANALYSIS_EXECUTOR.submit(_run_analysis_task, job_id, False, False, False)
+    _track_future(fut)
 
 
 _RECOVERED_ONCE = False

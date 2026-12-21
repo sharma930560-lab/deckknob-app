@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import gc
 import hashlib
 import os
@@ -8,14 +10,51 @@ import threading
 import time
 from typing import Callable, Optional
 
-import imageio_ffmpeg
-import librosa
-import numpy as np
-import psutil
-import soundfile as sf
-import torch
-from demucs.apply import apply_model
-from demucs.pretrained import get_model
+try:
+    import imageio_ffmpeg
+except ImportError:
+    imageio_ffmpeg = None
+
+try:
+    import librosa
+except ImportError:
+    librosa = None
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
+try:
+    import soundfile as sf
+except ImportError:
+    sf = None
+
+try:
+    import torch
+    from demucs.apply import apply_model
+    from demucs.pretrained import get_model
+except ImportError:
+    torch = None
+    apply_model = None
+    get_model = None
+
+
+def is_analysis_available() -> bool:
+    return all(mod is not None for mod in (imageio_ffmpeg, librosa, np, sf))
+
+
+def is_separation_available() -> bool:
+    return is_analysis_available() and all(mod is not None for mod in (torch, apply_model, get_model))
+
+
+class AudioEngineUnavailableError(RuntimeError):
+    pass
 
 MAX_FILE_SIZE_BYTES = int(os.environ.get('MUSIC_STUDIO_MAX_SIZE_BYTES', 50 * 1024 * 1024))
 MAX_DURATION_SEC = float(os.environ.get('MUSIC_STUDIO_MAX_DURATION_SEC', 600.0))
@@ -29,8 +68,8 @@ SUPPORTED_MIME_PREFIXES = (
 PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 # Krumhansl-Schmuckler key profiles
-_KRUMHANSL_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88])
-_KRUMHANSL_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17])
+_KRUMHANSL_MAJOR = np.array([6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]) if np is not None else [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+_KRUMHANSL_MINOR = np.array([6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]) if np is not None else [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
 
 _DEMUCS_MODEL = None
 _DEMUCS_LOCK = threading.Lock()
@@ -59,6 +98,8 @@ def safe_join_studio_root(studio_root: str, relative_path: str) -> str:
 
 
 def _get_ffmpeg_exe() -> str:
+    if imageio_ffmpeg is None:
+        raise AudioEngineUnavailableError('Audio processing engine (ffmpeg) is not installed on this server.')
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
