@@ -80,6 +80,8 @@ class DJTrackListCreateView(APIView):
         qs = DJProfileTrack.objects.select_related('user').all()
         if owner:
             target_user = CustomUser.objects.filter(username=owner).first()
+            if target_user is None and not owner.startswith('fb_'):
+                target_user = CustomUser.objects.filter(username=f'fb_{owner}').first()
             if target_user is None and owner.isdigit():
                 target_user = CustomUser.objects.filter(id=int(owner)).first()
             if target_user is None:
