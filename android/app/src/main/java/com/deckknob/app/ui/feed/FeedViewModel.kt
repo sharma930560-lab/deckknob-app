@@ -291,6 +291,19 @@ class FeedViewModel @Inject constructor(
         }
     }
 
+    fun deletePost(postId: String) {
+        viewModelScope.launch {
+            postRepository.deletePost(postId).onSuccess {
+                posts = posts.filterNot { it.id == postId }
+            }.onFailure { err ->
+                error = err.localizedMessage ?: "Could not delete post"
+            }
+        }
+    }
+
+    val currentUserId: String?
+        get() = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+
     fun openComments(postId: String) {
         activeCommentPostId = postId
         newCommentText = ""

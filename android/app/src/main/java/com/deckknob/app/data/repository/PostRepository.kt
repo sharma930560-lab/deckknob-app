@@ -388,4 +388,19 @@ class PostRepository @Inject constructor(
             Result.failure(e)
         }
     }
+
+    suspend fun deletePost(postId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("User not authenticated"))
+        return try {
+            val ref = firestore.collection("posts").document(postId)
+            val snap = ref.get().await()
+            if (snap.exists() && snap.getString("authorId") != uid) {
+                return Result.failure(SecurityException("Only the post author can delete this post"))
+            }
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }

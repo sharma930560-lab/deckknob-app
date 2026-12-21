@@ -18,8 +18,8 @@ android {
         applicationId = "com.deckknob.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = overrideVersionCode ?: 6
-        versionName = overrideVersionName ?: "1.0.5"
+        versionCode = overrideVersionCode ?: 22
+        versionName = overrideVersionName ?: "1.0.21"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -31,9 +31,36 @@ android {
         ?: System.getenv("DECKKNOB_API_URL")
         ?: "http://10.0.2.2:8000/"
 
-    val prodApiUrl = (project.findProperty("DECKKNOB_PROD_API_URL") as? String)
-        ?: System.getenv("DECKKNOB_PROD_API_URL")
-        ?: "https://api.deckknob.com/"
+    val prodApiUrl = (
+        (project.findProperty("DECKKNOB_PROD_API_URL") as? String)
+            ?: System.getenv("DECKKNOB_PROD_API_URL")
+            ?: "https://unconfigured.deckknob.invalid/"
+    ).let { if (it.endsWith("/")) it else "$it/" }
+
+    gradle.taskGraph.whenReady {
+        val isReleaseBuild = allTasks.any { task ->
+            task.project == project && (
+                task.name.equals("assembleRelease", ignoreCase = true) ||
+                    task.name.equals("bundleRelease", ignoreCase = true) ||
+                    task.name.equals("packageRelease", ignoreCase = true)
+                )
+        }
+        if (isReleaseBuild) {
+            val lower = prodApiUrl.lowercase()
+            val invalidMarkers = listOf(
+                "unconfigured.deckknob.invalid",
+                "api.deckknob.com",
+                "localhost",
+                "127.0.0.1",
+                "10.0.2.2"
+            )
+            if (!lower.startsWith("https://") || invalidMarkers.any { lower.contains(it) }) {
+                throw GradleException(
+                    "Release build requires a valid HTTPS DECKKNOB_PROD_API_URL (got '$prodApiUrl')."
+                )
+            }
+        }
+    }
 
     val giphyApiKey = (project.findProperty("GIPHY_API_KEY") as? String)
         ?: System.getenv("GIPHY_API_KEY")

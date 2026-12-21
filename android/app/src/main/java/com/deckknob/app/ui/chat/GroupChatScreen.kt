@@ -164,6 +164,7 @@ fun GroupChatScreen(
             }
         },
         onOpenGifPicker = { viewModel.openGifPicker() },
+        onImeGifSelected = { uri -> viewModel.sendImeGif(uri) },
         onRemovePendingMedia = { viewModel.removePendingMedia(it) },
         onClearPendingMedia = { viewModel.clearPendingMedia() },
         onCancelUpload = { viewModel.cancelCurrentUpload() },
@@ -250,6 +251,7 @@ fun GroupChatContent(
     onAddVideoClick: () -> Unit = {},
     onCameraClick: () -> Unit = {},
     onOpenGifPicker: () -> Unit = {},
+    onImeGifSelected: (Uri) -> Unit = {},
     onRemovePendingMedia: (String) -> Unit = {},
     onClearPendingMedia: () -> Unit = {},
     onCancelUpload: () -> Unit = {},
@@ -945,29 +947,12 @@ fun GroupChatContent(
 
                         Spacer(modifier = Modifier.width(6.dp))
 
-                        OutlinedTextField(
+                        ChatInputWithGifField(
                             value = messageInput,
                             onValueChange = onMessageInputChange,
-                            placeholder = {
-                                Text(
-                                    text = if (pendingAttachments.isNotEmpty()) "Add a caption..." else "Message in group...",
-                                    color = Color(0xFF71717A),
-                                    fontSize = 14.sp
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp, max = 120.dp),
-                            shape = RoundedCornerShape(22.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color(0xFF27272A),
-                                unfocusedContainerColor = Color(0xFF27272A),
-                                focusedBorderColor = Color(0xFF3F3F46),
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
-                            maxLines = 4
+                            placeholder = if (pendingAttachments.isNotEmpty()) "Add a caption..." else "Message in group...",
+                            onImeGifSelected = onImeGifSelected,
+                            modifier = Modifier.weight(1f)
                         )
 
                         Spacer(modifier = Modifier.width(8.dp))

@@ -44,6 +44,7 @@ fun GifPickerSheet(
     onDismiss: () -> Unit
 ) {
     var selectedGifPreview by remember { mutableStateOf<GifItem?>(null) }
+    var customGifUrl by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -156,15 +157,73 @@ fun GifPickerSheet(
                     if (isLoading) {
                         CircularProgressIndicator(color = DeckKnobYellow, modifier = Modifier.align(Alignment.Center))
                     } else if (!errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = errorMessage,
-                            color = Color(0xFFA1A1AA),
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center,
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.Center)
-                                .padding(horizontal = 24.dp)
-                        )
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = errorMessage,
+                                color = Color(0xFFD4D4D8),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center
+                            )
+                            OutlinedTextField(
+                                value = customGifUrl,
+                                onValueChange = { customGifUrl = it },
+                                placeholder = { Text("Paste https://...gif link", color = Color.Gray, fontSize = 13.sp) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = DeckKnobYellow,
+                                    unfocusedBorderColor = Color(0xFF27272A),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                    focusedContainerColor = Color(0xFF18181B),
+                                    unfocusedContainerColor = Color(0xFF18181B)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            val trimmedUrl = customGifUrl.trim()
+                            val validUrl = trimmedUrl.startsWith("https://", ignoreCase = true)
+                            if (validUrl) {
+                                AsyncImage(
+                                    model = trimmedUrl,
+                                    contentDescription = "GIF preview",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF18181B))
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    onSelectGif(
+                                        GifItem(
+                                            id = "url_${System.currentTimeMillis()}",
+                                            title = "GIF",
+                                            previewUrl = trimmedUrl,
+                                            fullUrl = trimmedUrl
+                                        )
+                                    )
+                                    customGifUrl = ""
+                                    onDismiss()
+                                },
+                                enabled = validUrl,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = DeckKnobYellow,
+                                    contentColor = Color.Black
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Send GIF", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     } else if (gifs.isEmpty()) {
                         Text(
                             text = "No GIFs found",

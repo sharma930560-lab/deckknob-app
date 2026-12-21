@@ -59,6 +59,8 @@ fun CameraScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var isCapturing by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -72,6 +74,44 @@ fun CameraScreen(
         if (uri != null) {
             val isVideo = context.contentResolver.getType(uri)?.startsWith("video") == true
             viewModel.onMediaCaptured(uri, if (isVideo) "video" else "image")
+        }
+    }
+
+    val capturePhoto: () -> Unit = {
+        val cap = imageCapture
+        if (!hasCameraPermission) {
+            permissionLauncher.launch(
+                arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            )
+        } else if (cap != null && !isCapturing) {
+            isCapturing = true
+            val file = File(
+                context.cacheDir,
+                "deckknob_snap_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
+            )
+            val outputOptions = ImageCapture.OutputFileOptions.Builder(file).build()
+            cap.takePicture(
+                outputOptions,
+                ContextCompat.getMainExecutor(context),
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                        isCapturing = false
+                        if (file.exists() && file.length() > 0L) {
+                            viewModel.onMediaCaptured(Uri.fromFile(file), "image")
+                        } else {
+                            viewModel.errorMessage = "Captured photo was empty. Please try again."
+                        }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        isCapturing = false
+                        viewModel.errorMessage = exception.localizedMessage ?: "Failed to capture photo."
+                    }
+                }
+            )
+        } else {
+            val mime = if (viewModel.selectedMode == CreationMode.KLYP) "video/*" else "image/*"
+            galleryLauncher.launch(mime)
         }
     }
 
@@ -93,13 +133,13 @@ fun CameraScreen(
         } else {
             // Live Camera Viewfinder & Controls
             if (hasCameraPermission) {
-                CameraViewfinder(
-                    viewModel = viewModel,
-                    context = context,
-                    onPhotoCaptured = { uri ->
-                        viewModel.onMediaCaptured(uri, "image")
-                    }
-                )
+                key(viewModel.lensFacing, viewModel.flashMode) {
+                    CameraViewfinder(
+                        viewModel = viewModel,
+                        context = context,
+                        onImageCaptureReady = { imageCapture = it }
+                    )
+                }
             } else {
                 // Permission Fallback Screen
                 CameraPermissionFallback(
@@ -205,7 +245,7 @@ fun CameraScreen(
                         Icon(Icons.Default.PhotoLibrary, contentDescription = "Open Gallery", tint = Color.White)
                     }
 
-                    // Main Instagram-Style Shutter Button with accessibility semantics
+                    // Main Shutter Button with accessibility semantics
                     Box(
                         modifier = Modifier
                             .size(84.dp)
@@ -217,32 +257,31 @@ fun CameraScreen(
                                 role = Role.Button
                                 contentDescription = "Capture photo shutter"
                             }
-                            .clickable {
-                                // Capture photo or simulated frame
-                                val file = File(
-                                    context.cacheDir,
-                                    "deckknob_snap_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.jpg"
-                                )
-                                file.createNewFile()
-                                viewModel.onMediaCaptured(Uri.fromFile(file), "image")
+                            .clickable(enabled = !isCapturing) {
+                                capturePhoto()
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(DeckKnobYellow)
-                        )
+                        if (isCapturing) {
+                            CircularProgressIndicator(
+                                color = DeckKnobBlack,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(32.dp)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(CircleShape)
+                                    .background(DeckKnobYellow)
+                            )
+                        }
                     }
 
-                    // Quick Signal Generator
+                    // Quick Capture / Gallery Fallback
                     IconButton(
-                        onClick = {
-                            val dummyFile = File(context.cacheDir, "deckknob_quick_snap.jpg")
-                            if (!dummyFile.exists()) dummyFile.createNewFile()
-                            viewModel.onMediaCaptured(Uri.fromFile(dummyFile), "image")
-                        },
+                        onClick = { capturePhoto() },
+                        enabled = !isCapturing,
                         modifier = Modifier
                             .size(52.dp)
                             .clip(CircleShape)
@@ -295,7 +334,7 @@ fun CameraScreen(
 private fun CameraViewfinder(
     viewModel: CameraViewModel,
     context: Context,
-    onPhotoCaptured: (Uri) -> Unit
+    onImageCaptureReady: (ImageCapture) -> Unit
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -327,6 +366,7 @@ private fun CameraViewfinder(
                         preview,
                         imageCapture
                     )
+                    onImageCaptureReady(imageCapture)
                 } catch (_: Exception) {
                     // Graceful fallback on emulator or camera hardware limitation
                 }

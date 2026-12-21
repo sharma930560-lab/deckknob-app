@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+:root {
+  --dk-yellow: #DFE104;
+  --dk-black: #0A0A0C;
+  --dk-card: #141418;
+  --dk-border: #24242D;
+  --dk-surface: #1E1E26;
+  --dk-cyan: #00F0FF;
+  --dk-pink: #FF0055;
+  --dk-text: #F0F0F5;
+  --dk-text-muted: #8E8E9F;
+  --dk-text-dim: #5A5A6A;
+  --dk-error: #FF453A;
+  --dk-success: #32D74B;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --dk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  min-height: 100dvh;
+  background-color: var(--dk-black);
+  color: var(--dk-text);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* iOS Safari: prevent auto-zoom on focused form controls (<16px) */
+input,
+textarea,
+select {
+  font-size: 16px;
+}
+
+/* Smooth momentum touch scrolling on iOS */
+.scroll-touch {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* Safe-area helpers for Notch / Dynamic Island / Home Indicator */
+.pt-safe {
+  padding-top: var(--safe-top);
+}
+.pb-safe {
+  padding-bottom: var(--safe-bottom);
+}
+.px-safe {
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+/* Accessible touch target minimum (Apple HIG 44x44pt) */
+.touch-target {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* Hide scrollbars on horizontal story/genre strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Global tactile button & interactive transitions */
+button,
+a {
+  transition:
+    transform 160ms var(--dk-ease),
+    opacity 160ms var(--dk-ease),
+    background-color 180ms var(--dk-ease),
+    border-color 180ms var(--dk-ease),
+    color 180ms var(--dk-ease),
+    box-shadow 200ms var(--dk-ease);
+}
+
+button:active:not(:disabled),
+a:active {
+  transform: scale(0.96);
+}
+
+/* Pro Route & Section Transitions */
+@keyframes dkPageEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dk-page-enter {
+  animation: dkPageEnter 320ms var(--dk-ease) both;
+}
+
+@keyframes dkCardRise {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+article,
+section {
+  animation: dkCardRise 360ms var(--dk-ease) both;
+}
+
+@keyframes dkModalPop {
+  0% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+[role="dialog"] > div,
+[role="dialog"] > form {
+  animation: dkModalPop 260ms var(--dk-ease) both;
+}
+
+@keyframes flamePop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.32); }
+  100% { transform: scale(1); }
+}
+
+.animate-flame-pop {
+  animation: flamePop 280ms var(--dk-ease);
+}
+
+@keyframes dkShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #141418 25%, #1E1E26 50%, #141418 75%);
+  background-size: 200% 100%;
+  animation: dkShimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  a,
+  .dk-page-enter,
+  article,
+  section,
+  [role="dialog"] > div,
+  [role="dialog"] > form,
+  .animate-flame-pop,
+  .skeleton {
+    animation: none !important;
+    transition: none !important;
+  }
+}

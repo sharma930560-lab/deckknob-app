@@ -445,6 +445,16 @@ fun KlypItem(
                 tint = if (viewModel.isGlobalMuted) Color.Gray else Color.White,
                 onClick = { viewModel.toggleMute() }
             )
+
+            // Owner Delete Klyp Button
+            if (reel.authorId == viewModel.currentUserId) {
+                ActionRailItem(
+                    icon = Icons.Default.Delete,
+                    label = "Delete",
+                    tint = Color(0xFFFF453A),
+                    onClick = { viewModel.deleteReel(reel.id) }
+                )
+            }
         }
 
         // Bottom Left Creator Info & Audio

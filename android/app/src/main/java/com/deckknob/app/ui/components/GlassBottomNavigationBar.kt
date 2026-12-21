@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -48,17 +51,19 @@ import com.deckknob.app.ui.theme.DeckKnobYellow
 
 /**
  * Floating glassmorphic bottom navigation bar for DECKKNOB's primary destinations
- * (Feed, Klyps, Events, Profile).
+ * (Feed, Klyps, [+] Create, Events, Profile).
  */
 @Composable
 fun GlassBottomNavigationBar(
     items: List<Screen>,
     isItemSelected: (Screen) -> Boolean,
     onItemClick: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onCreateClick: (() -> Unit)? = null
 ) {
     val barShape = RoundedCornerShape(28.dp)
     val haptic = LocalHapticFeedback.current
+    val splitIndex = items.size / 2
 
     Box(
         modifier = modifier
@@ -95,7 +100,52 @@ fun GlassBottomNavigationBar(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items.forEach { screen ->
+            items.forEachIndexed { index, screen ->
+                if (onCreateClick != null && index == splitIndex) {
+                    val createInteractionSource = remember { MutableInteractionSource() }
+                    val createPressed by createInteractionSource.collectIsPressedAsState()
+                    val createScale by animateFloatAsState(
+                        targetValue = if (createPressed) 0.88f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "NavCreateScale"
+                    )
+                    val createShape = RoundedCornerShape(16.dp)
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 6.dp)
+                            .size(46.dp)
+                            .scale(createScale)
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = createShape,
+                                ambientColor = DeckKnobYellow.copy(alpha = 0.4f),
+                                spotColor = DeckKnobYellow.copy(alpha = 0.4f)
+                            )
+                            .clip(createShape)
+                            .background(DeckKnobYellow)
+                            .semantics { contentDescription = "Create" }
+                            .clickable(
+                                interactionSource = createInteractionSource,
+                                indication = null,
+                                role = Role.Button
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCreateClick()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Create Post or Klyp",
+                            tint = Color.Black,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+
                 val selected = isItemSelected(screen)
                 val interactionSource = remember { MutableInteractionSource() }
                 val isPressed by interactionSource.collectIsPressedAsState()

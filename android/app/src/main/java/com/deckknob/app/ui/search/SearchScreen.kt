@@ -109,7 +109,7 @@ fun SearchScreen(
                         }
                     }
                 }
-                viewModel.searchQuery.trim().length >= 2 && viewModel.searchResults.isEmpty() -> {
+                viewModel.searchQuery.trim().trimStart('@').isNotEmpty() && viewModel.searchResults.isEmpty() -> {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -137,7 +137,7 @@ fun SearchScreen(
                         )
                     }
                 }
-                viewModel.searchQuery.trim().length < 2 -> {
+                viewModel.searchQuery.trim().trimStart('@').isEmpty() -> {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -160,7 +160,7 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Type at least 2 characters to discover artists and fans.",
+                            text = "Type a name or @username to find profiles.",
                             color = Color.Gray,
                             fontSize = 13.sp
                         )

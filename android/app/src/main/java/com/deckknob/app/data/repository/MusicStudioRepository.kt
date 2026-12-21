@@ -15,6 +15,7 @@ import com.deckknob.app.data.model.MusicStudioJobDto
 import com.deckknob.app.data.model.MusicStudioSeparateRequest
 import com.deckknob.app.network.MusicStudioApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -27,7 +28,11 @@ import okio.BufferedSink
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -39,31 +44,70 @@ class MusicStudioRepository @Inject constructor(
     companion object {
         const val MAX_UPLOAD_BYTES = 50L * 1024L * 1024L
         val SUPPORTED_EXTENSIONS = setOf("mp3", "wav", "m4a", "aac", "flac", "ogg")
+
+        fun friendlyNetworkError(e: Throwable, fallback: String): Exception {
+            return when (e) {
+                is UnknownHostException -> Exception(
+                    "Music Studio server is unreachable (DNS lookup failed). Check your internet connection or local backend configuration.",
+                    e
+                )
+                is ConnectException -> Exception(
+                    "Could not connect to Music Studio server. Ensure the backend is running and reachable.",
+                    e
+                )
+                is SocketTimeoutException -> Exception(
+                    "Music Studio request timed out. Please retry.",
+                    e
+                )
+                else -> if (e is Exception) e else Exception(fallback, e)
+            }
+        }
+    }
+
+    private suspend fun <T> withIdempotentRetry(
+        maxAttempts: Int = 2,
+        initialDelayMs: Long = 400L,
+        block: suspend () -> T
+    ): T {
+        var delayMs = initialDelayMs
+        var lastError: IOException? = null
+        repeat(maxAttempts) { attempt ->
+            try {
+                return block()
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt < maxAttempts - 1) {
+                    delay(delayMs)
+                    delayMs *= 2
+                }
+            }
+        }
+        throw lastError!!
     }
 
     suspend fun listJobs(): Result<List<MusicStudioJobDto>> = withContext(Dispatchers.IO) {
         try {
-            val resp = api.listJobs()
+            val resp = withIdempotentRetry { api.listJobs() }
             if (resp.isSuccessful) {
                 Result.success(resp.body()?.jobs.orEmpty())
             } else {
                 Result.failure(Exception(parseError(resp.errorBody()?.string(), "Failed to load Music Studio jobs (${resp.code()})")))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Failed to load Music Studio jobs"))
         }
     }
 
     suspend fun getJob(jobId: String): Result<MusicStudioJobDto> = withContext(Dispatchers.IO) {
         try {
-            val resp = api.getJob(jobId)
+            val resp = withIdempotentRetry { api.getJob(jobId) }
             if (resp.isSuccessful && resp.body() != null) {
                 Result.success(resp.body()!!)
             } else {
                 Result.failure(Exception(parseError(resp.errorBody()?.string(), "Failed to fetch job (${resp.code()})")))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Failed to fetch job"))
         }
     }
 
@@ -103,14 +147,16 @@ class MusicStudioRepository @Inject constructor(
                     return@withContext Result.failure(IllegalArgumentException("File exceeds the 50 MB Music Studio limit"))
                 }
 
-                val progressBody = ProgressFileRequestBody(
-                    file = tempFile,
-                    contentType = mimeType.toMediaTypeOrNull(),
-                    onProgress = onProgress
-                )
-                val part = MultipartBody.Part.createFormData("audio", displayName, progressBody)
-                val modeBody = actionMode.toRequestBody("text/plain".toMediaTypeOrNull())
-                val resp = api.uploadAudio(part, modeBody)
+                val resp = withIdempotentRetry(maxAttempts = 2, initialDelayMs = 1500L) {
+                    val progressBody = ProgressFileRequestBody(
+                        file = tempFile,
+                        contentType = mimeType.toMediaTypeOrNull(),
+                        onProgress = onProgress
+                    )
+                    val part = MultipartBody.Part.createFormData("audio", displayName, progressBody)
+                    val modeBody = actionMode.toRequestBody("text/plain".toMediaTypeOrNull())
+                    api.uploadAudio(part, modeBody)
+                }
                 if (resp.isSuccessful && resp.body() != null) {
                     Result.success(resp.body()!!)
                 } else {
@@ -120,7 +166,7 @@ class MusicStudioRepository @Inject constructor(
                 tempFile.delete()
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Upload failed"))
         }
     }
 
@@ -133,7 +179,7 @@ class MusicStudioRepository @Inject constructor(
                 Result.failure(Exception(parseError(resp.errorBody()?.string(), "Separation failed (${resp.code()})")))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Separation failed"))
         }
     }
 
@@ -146,7 +192,7 @@ class MusicStudioRepository @Inject constructor(
                 Result.failure(Exception(parseError(resp.errorBody()?.string(), "Cancel failed (${resp.code()})")))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Cancel failed"))
         }
     }
 
@@ -159,7 +205,7 @@ class MusicStudioRepository @Inject constructor(
                 Result.failure(Exception(parseError(resp.errorBody()?.string(), "Retry failed (${resp.code()})")))
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Retry failed"))
         }
     }
 
@@ -169,7 +215,7 @@ class MusicStudioRepository @Inject constructor(
             if (resp.isSuccessful) Result.success(Unit)
             else Result.failure(Exception("Delete failed (${resp.code()})"))
         } catch (e: Exception) {
-            Result.failure(e)
+            Result.failure(friendlyNetworkError(e, "Delete failed"))
         }
     }
 

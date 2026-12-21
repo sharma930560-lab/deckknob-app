@@ -59,7 +59,8 @@ class SearchViewModel @Inject constructor(
     fun onQueryChanged(newQuery: String) {
         searchQuery = newQuery
         searchJob?.cancel()
-        if (newQuery.trim().length < 2) {
+        val cleaned = newQuery.trim().trimStart('@')
+        if (cleaned.isEmpty()) {
             searchResults = emptyList()
             isLoading = false
             isLoadingMore = false
@@ -70,14 +71,14 @@ class SearchViewModel @Inject constructor(
         }
 
         searchJob = viewModelScope.launch {
-            delay(350) // Debounce 350ms
-            performSearch(newQuery.trim(), isInitial = true)
+            delay(250) // Fast instant search debounce
+            performSearch(cleaned, isInitial = true)
         }
     }
 
     fun performSearch(query: String = searchQuery, isInitial: Boolean = true) {
-        val trimmed = query.trim()
-        if (trimmed.length < 2) return
+        val trimmed = query.trim().trimStart('@')
+        if (trimmed.isEmpty()) return
 
         if (isInitial) {
             pageOffset = 0
