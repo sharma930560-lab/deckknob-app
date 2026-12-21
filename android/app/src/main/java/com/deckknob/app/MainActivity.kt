@@ -12,7 +12,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.deckknob.app.ui.components.IntroSplashOverlay
 import androidx.core.content.ContextCompat
 import com.deckknob.app.notifications.ActiveScreenTracker
 import com.deckknob.app.notifications.NotificationDeepLinkHolder
@@ -38,6 +46,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DeckKnobLogger.d(DeckKnobLogger.Tag.LIFECYCLE, "MainActivity onCreate called (hasSavedInstanceState=${savedInstanceState != null})")
         handleNotificationIntent(intent)
+
+        // Warm up Render Free backend silently so Music Studio is ready when opened
+        Thread {
+            runCatching {
+                val conn = java.net.URL("${BuildConfig.BASE_URL}api/health/").openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 45_000
+                conn.readTimeout = 45_000
+                conn.requestMethod = "GET"
+                conn.responseCode
+                conn.disconnect()
+            }
+        }.start()
 
         // Sync FCM token to Firestore on activity startup for notification reliability
         com.google.firebase.messaging.FirebaseMessaging.getInstance().token
@@ -93,7 +113,14 @@ class MainActivity : ComponentActivity() {
             }
 
             DeckKnobTheme {
-                AppNavigation(windowSizeClass)
+                var showIntro by rememberSaveable { mutableStateOf(true) }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppNavigation(windowSizeClass)
+                    IntroSplashOverlay(
+                        visible = showIntro,
+                        onFinished = { showIntro = false }
+                    )
+                }
             }
         }
     }

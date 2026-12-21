@@ -1,0 +1,26 @@
+{
+  "name": "DECKKNOB",
+  "short_name": "DECKKNOB",
+  "description": "Nightlife & DJ culture social platform — Feed, Stories, Klyps, Events, Messaging, DJ Music & Music Studio.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0A0A0C",
+  "theme_color": "#0A0A0C",
+  "categories": ["music", "social", "entertainment"],
+  "icons": [
+    {
+      "src": "/icons/deckknob-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/deckknob-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

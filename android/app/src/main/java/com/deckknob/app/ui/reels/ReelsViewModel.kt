@@ -162,6 +162,19 @@ class ReelsViewModel @Inject constructor(
         isGlobalMuted = !isGlobalMuted
     }
 
+    val currentUserId: String?
+        get() = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+
+    fun deleteReel(reelId: String) {
+        viewModelScope.launch {
+            reelRepository.deleteReel(reelId).onSuccess {
+                reels = reels.filterNot { it.id == reelId }
+            }.onFailure { err ->
+                error = err.localizedMessage ?: "Could not delete Klyp"
+            }
+        }
+    }
+
     fun submitReel() {
         val uri = newReelVideoUri ?: return
         viewModelScope.launch {

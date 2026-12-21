@@ -430,7 +430,8 @@ class ChatViewModel @Inject constructor(
                 width = gif.width,
                 height = gif.height,
                 caption = caption,
-                expiryOption = expiry
+                expiryOption = expiry,
+                includeMediaDoc = currentChat?.isGroup == true
             )
             res.onSuccess {
                 messageInput = ""
@@ -439,6 +440,57 @@ class ChatViewModel @Inject constructor(
                 errorMessage = sanitizeError(err)
             }
             isSending = false
+        }
+    }
+
+    /** Uploads a GIF / rich image pasted from Google Keyboard (Gboard) and sends it in the active chat. */
+    fun sendImeGif(uri: Uri) {
+        val chatId = currentChatId ?: return
+        if (isUploadingMedia || isSending) return
+        val caption = messageInput.trim()
+        val expiry = selectedExpiryOption
+        viewModelScope.launch {
+            isUploadingMedia = true
+            isSending = true
+            errorMessage = null
+            try {
+                val uploadRes = storageRepository.uploadGroupMediaWithProgress(
+                    uri = uri,
+                    groupId = chatId,
+                    isVideo = false,
+                    onProgress = {},
+                    onCallCreated = { call -> activeUploadCall = call }
+                )
+                uploadRes.onSuccess { uploaded ->
+                    val sendRes = chatRepository.sendGroupMediaMessage(
+                        groupId = chatId,
+                        messageType = "gif",
+                        mediaUrl = uploaded.mediaUrl,
+                        thumbnailUrl = uploaded.thumbnailUrl.ifBlank { uploaded.mediaUrl },
+                        storagePath = uploaded.storagePath,
+                        mimeType = uploaded.mimeType.ifBlank { "image/gif" },
+                        fileSizeBytes = uploaded.fileSizeBytes,
+                        width = uploaded.width,
+                        height = uploaded.height,
+                        durationMs = uploaded.durationMs,
+                        caption = caption,
+                        expiryOption = expiry,
+                        includeMediaDoc = currentChat?.isGroup == true
+                    )
+                    sendRes.onSuccess {
+                        messageInput = ""
+                        selectedExpiryOption = ExpiryOption.NONE
+                    }.onFailure { err ->
+                        errorMessage = sanitizeError(err)
+                    }
+                }.onFailure { err ->
+                    errorMessage = err.localizedMessage ?: "Failed to upload GIF"
+                }
+            } finally {
+                activeUploadCall = null
+                isUploadingMedia = false
+                isSending = false
+            }
         }
     }
 

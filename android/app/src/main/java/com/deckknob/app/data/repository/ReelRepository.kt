@@ -341,4 +341,19 @@ class ReelRepository @Inject constructor(
             Result.failure(e)
         }
     }
+
+    suspend fun deleteReel(reelId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("User not authenticated"))
+        return try {
+            val ref = firestore.collection("reels").document(reelId)
+            val snap = ref.get().await()
+            if (snap.exists() && snap.getString("authorId") != uid) {
+                return Result.failure(SecurityException("Only the Klyp author can delete this Klyp"))
+            }
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }

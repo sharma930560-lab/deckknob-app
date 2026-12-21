@@ -28,12 +28,14 @@ import com.deckknob.app.data.model.DemoTrackDto
 import com.deckknob.app.data.repository.StorageRepository
 import com.deckknob.app.data.model.PostDto
 import com.deckknob.app.data.model.ReelDto
+import com.deckknob.app.data.model.StoryDto
 import com.deckknob.app.data.model.UserDto
 import com.deckknob.app.data.repository.AuthRepository
 import com.deckknob.app.data.repository.DJTrackRepository
 import com.deckknob.app.data.repository.PostRepository
 import com.deckknob.app.data.repository.ReelRepository
 import com.deckknob.app.data.repository.SocialRepository
+import com.deckknob.app.data.repository.StoryRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -48,6 +50,7 @@ class ProfileViewModel @Inject constructor(
     private val djCalendarRepository: DJCalendarRepository,
     private val socialRepository: SocialRepository,
     private val djTrackRepository: DJTrackRepository,
+    private val storyRepository: StoryRepository,
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
@@ -115,6 +118,9 @@ class ProfileViewModel @Inject constructor(
     var showEditProfileDialog by mutableStateOf(false)
     var showAvatarViewer by mutableStateOf(false)
     var showCoverViewer by mutableStateOf(false)
+    var userActiveStories by mutableStateOf<List<StoryDto>>(emptyList())
+    var showAvatarChoiceDialog by mutableStateOf(false)
+    var showProfileStoryViewer by mutableStateOf(false)
 
     var editName by mutableStateOf("")
     var editCity by mutableStateOf("")
@@ -182,6 +188,7 @@ class ProfileViewModel @Inject constructor(
                 }
 
                 demoPlaylists = profile?.demoPlaylists ?: emptyList()
+                userActiveStories = storyRepository.getActiveStoriesForUser(uidToLoad)
                 postRepository.getUserPosts(uidToLoad).onSuccess { userPosts = it }
                 reelRepository.getUserReels(uidToLoad).onSuccess { userKlyps = it }
                 loadCalendar(uidToLoad)
@@ -506,6 +513,7 @@ class ProfileViewModel @Inject constructor(
                     error = updateRes.exceptionOrNull()?.message ?: "Could not save demo playlist"
                 }
             } catch (e: Exception) {
+                android.util.Log.e("DJTrackUpload", "uploadDemoTrack failed: ${e.message}", e)
                 error = e.localizedMessage ?: "Failed to upload demo audio"
             }
             isUploadingDemo = false

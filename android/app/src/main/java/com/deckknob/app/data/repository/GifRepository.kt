@@ -56,7 +56,7 @@ class GifRepository @Inject constructor() : GifProvider {
     override suspend fun getTrending(limit: Int): Result<List<GifItem>> = withContext(Dispatchers.IO) {
         if (!isConfigured) {
             return@withContext Result.failure(
-                MissingGifProviderException("GIF provider API key is not configured. Set GIPHY_API_KEY or TENOR_API_KEY in gradle.properties.")
+                MissingGifProviderException("Use your Google Keyboard (Gboard) GIF button or paste any GIF link below.")
             )
         }
         try {
@@ -77,7 +77,7 @@ class GifRepository @Inject constructor() : GifProvider {
         if (clean.isEmpty()) return@withContext getTrending(limit)
         if (!isConfigured) {
             return@withContext Result.failure(
-                MissingGifProviderException("GIF provider API key is not configured. Set GIPHY_API_KEY or TENOR_API_KEY in gradle.properties.")
+                MissingGifProviderException("Use your Google Keyboard (Gboard) GIF button or paste any GIF link below.")
             )
         }
         try {

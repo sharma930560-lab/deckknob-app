@@ -204,11 +204,28 @@ fun ChatConversationScreen(
                                     modifier = Modifier.widthIn(max = 280.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                        Text(
-                                            text = msg.text,
-                                            color = if (isMine) Color.Black else Color.White,
-                                            fontSize = 14.sp
-                                        )
+                                        if (msg.mediaUrl.isNotBlank() && (msg.messageType == "gif" || msg.messageType == "image")) {
+                                            AsyncImage(
+                                                model = msg.mediaUrl,
+                                                contentDescription = if (msg.messageType == "gif") "GIF" else "Image",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .widthIn(max = 220.dp)
+                                                    .heightIn(min = 100.dp, max = 220.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(Color.Black.copy(alpha = 0.25f))
+                                            )
+                                            if (msg.text.isNotBlank()) {
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                            }
+                                        }
+                                        if (msg.text.isNotBlank()) {
+                                            Text(
+                                                text = msg.text,
+                                                color = if (isMine) Color.Black else Color.White,
+                                                fontSize = 14.sp
+                                            )
+                                        }
                                         if (msg.createdAt != null) {
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
@@ -251,25 +268,12 @@ fun ChatConversationScreen(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedTextField(
+                        ChatInputWithGifField(
                             value = viewModel.messageInput,
                             onValueChange = { viewModel.messageInput = it },
-                            placeholder = {
-                                Text("Message @${recipient?.username ?: "artist"}...", color = Color(0xFF71717A), fontSize = 14.sp)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp, max = 120.dp),
-                            shape = RoundedCornerShape(22.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color(0xFF27272A),
-                                unfocusedContainerColor = Color(0xFF27272A),
-                                focusedBorderColor = Color(0xFF3F3F46),
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
-                            maxLines = 4
+                            placeholder = "Message @${recipient?.username ?: "artist"}...",
+                            onImeGifSelected = { uri -> viewModel.sendImeGif(uri) },
+                            modifier = Modifier.weight(1f)
                         )
 
                         Spacer(modifier = Modifier.width(8.dp))

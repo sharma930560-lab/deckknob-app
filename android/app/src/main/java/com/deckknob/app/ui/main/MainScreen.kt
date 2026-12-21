@@ -1,9 +1,15 @@
 package com.deckknob.app.ui.main
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -173,6 +179,26 @@ fun MainScreen(
         NavHost(
             navController = navController,
             startDestination = Screen.Feed.route,
+            enterTransition = {
+                fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { it / 12 } +
+                    scaleIn(initialScale = 0.985f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { -it / 16 } +
+                    scaleOut(targetScale = 0.985f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = tween(260, easing = FastOutSlowInEasing)) +
+                    slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { -it / 12 } +
+                    scaleIn(initialScale = 0.985f, animationSpec = tween(260, easing = FastOutSlowInEasing))
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing)) +
+                    slideOutHorizontally(animationSpec = tween(240, easing = FastOutSlowInEasing)) { it / 12 } +
+                    scaleOut(targetScale = 0.985f, animationSpec = tween(220, easing = FastOutSlowInEasing))
+            },
             modifier = Modifier.fillMaxSize()
         ) {
             composable(Screen.Feed.route) {
@@ -447,6 +473,11 @@ fun MainScreen(
                             launchSingleTop = true
                             restoreState = true
                         }
+                    }
+                },
+                onCreateClick = {
+                    navController.navigate(Screen.Camera.route) {
+                        launchSingleTop = true
                     }
                 },
                 modifier = Modifier.align(Alignment.BottomCenter)

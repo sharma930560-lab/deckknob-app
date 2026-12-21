@@ -80,6 +80,7 @@ import com.deckknob.app.data.model.UserDto
 import com.deckknob.app.ui.components.AnnouncementBanner
 
 import com.deckknob.app.ui.components.DeckKnobLogo
+import com.deckknob.app.ui.components.DeckKnobPullToRefreshBox
 
 import com.deckknob.app.ui.components.AnimatedFireLikeButton
 import com.deckknob.app.ui.components.CommentGifAttachment
@@ -144,27 +145,7 @@ fun FeedScreen(
 
     Scaffold(
 
-        containerColor = DeckKnobBlack,
-
-        floatingActionButton = {
-
-            FloatingActionButton(
-
-                onClick = { viewModel.showCreatePostDialog = true },
-
-                containerColor = DeckKnobYellow,
-
-                contentColor = DeckKnobBlack,
-
-                shape = CircleShape
-
-            ) {
-
-                Icon(Icons.Default.Add, contentDescription = "New Post")
-
-            }
-
-        }
+        containerColor = DeckKnobBlack
 
     ) { padding ->
 
@@ -395,11 +376,16 @@ fun FeedScreen(
 
 
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 80.dp)
+            DeckKnobPullToRefreshBox(
+                isRefreshing = viewModel.isLoading,
+                onRefresh = { viewModel.loadFeed() },
+                modifier = Modifier.weight(1f)
             ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 80.dp)
+                ) {
 
                 // Remote Announcement Banner (OTA Configurable)
                 item {
@@ -930,6 +916,8 @@ fun FeedScreen(
                     items(viewModel.filteredPosts, key = { it.id }) { post ->
                         PostCard(
                             post = post,
+                            isOwnPost = post.authorId == viewModel.currentUserId,
+                            onDeletePost = { viewModel.deletePost(post.id) },
                             onToggleLike = { viewModel.toggleLike(post) },
                             onToggleBookmark = { viewModel.toggleBookmark(post) },
                             onCommentClick = { viewModel.openComments(post.id) },
@@ -942,6 +930,7 @@ onHashtagClick = { tag -> viewModel.activeHashtag = if (viewModel.activeHashtag 
 
                 }
 
+                }
             }
 
         }
@@ -1336,6 +1325,8 @@ fun SceneRadarDjCard(
 @Composable
 fun PostCard(
     post: PostDto,
+    isOwnPost: Boolean = false,
+    onDeletePost: () -> Unit = {},
     onToggleLike: () -> Unit,
     onToggleBookmark: () -> Unit = {},
     onCommentClick: () -> Unit = {},
@@ -1344,6 +1335,7 @@ fun PostCard(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showBurst by remember { mutableStateOf(false) }
+    var showPostMenu by remember { mutableStateOf(false) }
 
     var tapOffset by remember { mutableStateOf<Offset?>(null) }
 
@@ -1455,6 +1447,35 @@ fun PostCard(
 
                 }
 
+            }
+
+            if (isOwnPost) {
+                Spacer(modifier = Modifier.weight(1f))
+                Box {
+                    IconButton(onClick = { showPostMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Post options",
+                            tint = Color.Gray
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showPostMenu,
+                        onDismissRequest = { showPostMenu = false },
+                        modifier = Modifier.background(Color(0xFF18181B))
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Delete Post", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF453A))
+                            },
+                            onClick = {
+                                showPostMenu = false
+                                onDeletePost()
+                            }
+                        )
+                    }
+                }
             }
 
         }

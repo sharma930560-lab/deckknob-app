@@ -612,7 +612,8 @@ fun InstagramStoryGroupViewer(
                         ) {
                             Icon(Icons.Default.Visibility, contentDescription = null, tint = DeckKnobYellow, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("${currentStory.viewers.size} Viewers & Insights", fontWeight = FontWeight.Bold)
+                            val realViewsCount = currentStory.viewers.count { it != currentStory.authorId }
+                            Text("$realViewsCount Viewers & Insights", fontWeight = FontWeight.Bold)
                         }
                     } else {
                         if (currentStory.replyPermission != "off") {

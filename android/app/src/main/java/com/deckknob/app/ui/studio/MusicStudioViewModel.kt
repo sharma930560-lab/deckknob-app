@@ -71,6 +71,7 @@ class MusicStudioViewModel @Inject constructor(
     fun refreshJobs() {
         viewModelScope.launch {
             isLoadingJobs = true
+            errorMessage = null
             repository.listJobs().onSuccess { list ->
                 jobs = list
                 val savedId = savedStateHandle.get<String>("active_job_id")
@@ -85,7 +86,7 @@ class MusicStudioViewModel @Inject constructor(
                     startPolling(current.id)
                 }
             }.onFailure { err ->
-                errorMessage = err.localizedMessage ?: "Failed to connect to local Music Studio worker"
+                errorMessage = err.localizedMessage ?: "Failed to connect to Music Studio server"
             }
             isLoadingJobs = false
         }
@@ -106,6 +107,7 @@ class MusicStudioViewModel @Inject constructor(
     }
 
     fun uploadAudio(context: Context, uri: Uri, actionMode: String = "analyze") {
+        if (isUploading) return
         lastUploadUri = uri
         canRetryUpload = true
         viewModelScope.launch {

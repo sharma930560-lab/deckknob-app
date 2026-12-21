@@ -1,0 +1,275 @@
+import {
+  AudioWaveform,
+  Bell,
+  Calendar,
+  Home,
+  ImagePlus,
+  Mail,
+  Play,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  User,
+  Video,
+  WifiOff,
+} from 'lucide-react';
+import { useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { CreateKlypModal } from '../components/CreateKlypModal';
+import { CreatePostModal } from '../components/CreatePostModal';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useAuthStore } from '../stores/authStore';
+import { useUIStore } from '../stores/uiStore';
+import { DeckKnobLogo } from '../components/DeckKnobLogo';
+
+const DESKTOP_NAV = [
+  { to: '/', label: 'Feed', icon: Home, end: true },
+  { to: '/klyps', label: 'Klyps', icon: Play },
+  { to: '/events', label: 'Events', icon: Calendar },
+  { to: '/profile', label: 'Profile', icon: User },
+  { to: '/studio', label: 'Music Studio', icon: AudioWaveform },
+  { to: '/explore', label: 'Search', icon: Search },
+  { to: '/messages', label: 'Messages', icon: Mail },
+  { to: '/notifications', label: 'Notifications', icon: Bell },
+  { to: '/settings', label: 'Settings', icon: Settings },
+];
+
+const MOBILE_NAV = [
+  { to: '/', label: 'Feed', icon: Home, end: true },
+  { to: '/klyps', label: 'Klyps', icon: Play },
+  { to: '/events', label: 'Events', icon: Calendar },
+  { to: '/profile', label: 'Profile', icon: User },
+];
+
+export function AppShell() {
+  const online = useOnlineStatus();
+  const unread = useUIStore((s) => s.unreadNotifications);
+  const user = useAuthStore((s) => s.user);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [postOpen, setPostOpen] = useState(false);
+  const [klypOpen, setKlypOpen] = useState(false);
+
+  return (
+    <div className="flex min-h-[100dvh] bg-[#0A0A0C] text-[#F0F0F5]">
+      {/* Desktop / Tablet Sidebar */}
+      <aside className="hidden md:flex md:w-60 lg:w-64 md:shrink-0 md:flex-col md:border-r md:border-[#24242D] md:bg-[#0D0D10] md:sticky md:top-0 md:h-[100dvh] pt-safe pb-safe">
+        <div className="px-5 py-5">
+          <DeckKnobLogo />
+        </div>
+
+        <nav aria-label="Primary navigation" className="flex-1 space-y-1 overflow-y-auto px-3">
+          {DESKTOP_NAV.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-[#DFE104]/15 text-[#DFE104] border border-[#DFE104]/30'
+                    : 'text-[#8E8E9F] hover:bg-[#141418] hover:text-[#F0F0F5] border border-transparent'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5 shrink-0" />
+              <span className="truncate">{label}</span>
+              {label === 'Notifications' && unread > 0 && (
+                <span className="ml-auto rounded-full bg-[#DFE104] px-2 py-0.5 text-[11px] font-bold text-[#0A0A0C]">
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
+            </NavLink>
+          ))}
+
+          {user?.role === 'admin' && (
+            <NavLink
+              to="/admin"
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-colors ${
+                  isActive
+                    ? 'bg-[#00F0FF]/15 text-[#00F0FF] border border-[#00F0FF]/30'
+                    : 'text-[#8E8E9F] hover:bg-[#141418] hover:text-[#F0F0F5] border border-transparent'
+                }`
+              }
+            >
+              <Shield className="h-5 w-5 shrink-0" />
+              <span>Admin</span>
+            </NavLink>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setCreateMenuOpen(true)}
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#DFE104] px-3.5 py-2.5 text-sm font-black text-[#0A0A0C] transition hover:brightness-105"
+          >
+            <Plus className="h-5 w-5 stroke-[2.5]" />
+            <span>Create</span>
+          </button>
+        </nav>
+
+        <div className="border-t border-[#24242D] p-4 text-xs text-[#5A5A6A]">
+          <p className="font-semibold text-[#8E8E9F]">Shared Platform</p>
+          <p className="mt-0.5">Android · iOS · Web</p>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile Top Bar (matches Android FeedScreen header) */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#24242D] bg-[#0A0A0C]/90 px-3 py-2 backdrop-blur-xl pt-safe md:hidden">
+          <div className="shrink-0">
+            <DeckKnobLogo size={22} />
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <NavLink
+              to="/studio"
+              aria-label="Music Studio"
+              className="touch-target flex items-center justify-center rounded-full bg-[#DFE104]/15 text-[#DFE104]"
+            >
+              <AudioWaveform className="h-5 w-5" />
+            </NavLink>
+            <NavLink
+              to="/explore"
+              aria-label="Search Users"
+              className="touch-target flex items-center justify-center rounded-full text-[#F0F0F5]"
+            >
+              <Search className="h-5 w-5" />
+            </NavLink>
+            <NavLink
+              to="/messages"
+              aria-label="Messages"
+              className="touch-target flex items-center justify-center rounded-full text-[#F0F0F5]"
+            >
+              <Mail className="h-5 w-5" />
+            </NavLink>
+            <NavLink
+              to="/notifications"
+              aria-label="Notifications"
+              className="touch-target relative flex items-center justify-center rounded-full text-[#F0F0F5]"
+            >
+              <Bell className="h-5 w-5" />
+              {unread > 0 && (
+                <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-[#DFE104]" />
+              )}
+            </NavLink>
+          </div>
+        </header>
+
+        {!online && (
+          <div className="flex items-center justify-center gap-2 bg-[#2A1F00] px-4 py-2 text-xs font-semibold text-[#DFE104]">
+            <WifiOff className="h-4 w-4" />
+            You are offline — showing cached shell until connection returns.
+          </div>
+        )}
+
+        <main className="scroll-touch mx-auto w-full max-w-5xl flex-1 px-safe pb-[calc(76px+var(--safe-bottom))] md:pb-8">
+          <div key={useLocation().pathname} className="dk-page-enter">
+            <Outlet />
+          </div>
+        </main>
+      </div>
+
+      {/* Mobile iOS Safe-Area Bottom Navigation (with center + button) */}
+      <nav
+        aria-label="Bottom navigation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#24242D] bg-[#0A0A0C]/95 backdrop-blur-xl pb-safe md:hidden"
+      >
+        <div className="mx-auto flex h-16 max-w-lg items-center justify-around px-1">
+          {MOBILE_NAV.slice(0, 2).map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `touch-target flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-semibold transition-colors ${
+                  isActive ? 'text-[#DFE104]' : 'text-[#8E8E9F]'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => setCreateMenuOpen(true)}
+            aria-label="Create Post or Klyp"
+            className="touch-target flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-semibold text-[#0A0A0C]"
+          >
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#DFE104] shadow-lg shadow-[#DFE104]/20">
+              <Plus className="h-6 w-6 stroke-[2.5]" />
+            </span>
+          </button>
+
+          {MOBILE_NAV.slice(2).map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `touch-target flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-semibold transition-colors ${
+                  isActive ? 'text-[#DFE104]' : 'text-[#8E8E9F]'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+
+      {/* Create Picker Modal */}
+      {createMenuOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 sm:items-center"
+          onClick={() => setCreateMenuOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm space-y-2 rounded-t-3xl border border-[#24242D] bg-[#141418] p-5 pb-safe sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="mb-3 text-center text-sm font-black tracking-wider text-[#F0F0F5]">CREATE</p>
+            <button
+              type="button"
+              onClick={() => {
+                setCreateMenuOpen(false);
+                setPostOpen(true);
+              }}
+              className="flex w-full items-center gap-3 rounded-2xl border border-[#24242D] bg-[#0A0A0C] px-4 py-3.5 text-left text-sm font-bold text-[#F0F0F5] hover:border-[#DFE104]/60"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DFE104]/15 text-[#DFE104]">
+                <ImagePlus className="h-5 w-5" />
+              </span>
+              <div>
+                <p>New Post</p>
+                <p className="text-xs font-normal text-[#8E8E9F]">Photo or video for the Feed</p>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCreateMenuOpen(false);
+                setKlypOpen(true);
+              }}
+              className="flex w-full items-center gap-3 rounded-2xl border border-[#24242D] bg-[#0A0A0C] px-4 py-3.5 text-left text-sm font-bold text-[#F0F0F5] hover:border-[#DFE104]/60"
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DFE104]/15 text-[#DFE104]">
+                <Video className="h-5 w-5" />
+              </span>
+              <div>
+                <p>New Klyp</p>
+                <p className="text-xs font-normal text-[#8E8E9F]">Short vertical DJ video clip</p>
+              </div>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <CreatePostModal open={postOpen} onClose={() => setPostOpen(false)} />
+      <CreateKlypModal open={klypOpen} onClose={() => setKlypOpen(false)} />
+    </div>
+  );
+}

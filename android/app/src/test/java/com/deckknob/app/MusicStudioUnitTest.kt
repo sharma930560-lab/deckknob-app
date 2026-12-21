@@ -5,10 +5,14 @@ import com.deckknob.app.data.model.MusicStudioJobDto
 import com.deckknob.app.data.model.formatStudioBytes
 import com.deckknob.app.data.model.formatStudioDuration
 import com.deckknob.app.data.model.formatStudioDurationMs
+import com.deckknob.app.data.repository.MusicStudioRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class MusicStudioUnitTest {
 
@@ -38,5 +42,26 @@ class MusicStudioUnitTest {
         assertEquals("2.00 MB", formatStudioBytes(2L * 1024L * 1024L))
         assertEquals("vocals", AudioStemType.VOCALS.wireValue)
         assertEquals("instrumental", AudioStemType.INSTRUMENTAL.wireValue)
+    }
+
+    @Test
+    fun friendlyNetworkError_mapsDnsAndConnectivityErrorsCleanly() {
+        val dns = MusicStudioRepository.friendlyNetworkError(
+            UnknownHostException("Unable to resolve host \"api.deckknob.com\""),
+            "fallback"
+        )
+        assertTrue(dns.message.orEmpty().contains("DNS lookup failed"))
+
+        val conn = MusicStudioRepository.friendlyNetworkError(
+            ConnectException("Connection refused"),
+            "fallback"
+        )
+        assertTrue(conn.message.orEmpty().contains("Could not connect"))
+
+        val timeout = MusicStudioRepository.friendlyNetworkError(
+            SocketTimeoutException("timeout"),
+            "fallback"
+        )
+        assertTrue(timeout.message.orEmpty().contains("timed out"))
     }
 }

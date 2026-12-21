@@ -36,7 +36,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import com.deckknob.app.data.model.StoryAudienceType
+import com.deckknob.app.data.model.StoryUserGroup
 import com.deckknob.app.data.model.UserDto
+import com.deckknob.app.ui.stories.InstagramStoryGroupViewer
+import com.deckknob.app.ui.stories.StoriesViewModel
 import com.deckknob.app.util.UrlLauncher
 
 private val GENRE_OPTIONS = listOf(
@@ -175,14 +179,30 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        // Avatar (Clickable to view full-screen)
+                        // Avatar (Clickable: Story + Photo menu if user has active story, else Photo viewer)
+                        val hasActiveStory = viewModel.userActiveStories.isNotEmpty()
+                        val avatarBorderBrush = if (hasActiveStory) {
+                            Brush.linearGradient(
+                                listOf(Color(0xFFDFE104), Color(0xFF00F0FF), Color(0xFFFF0055))
+                            )
+                        } else {
+                            Brush.linearGradient(listOf(Color(0xFFDFE104), Color(0xFFDFE104)))
+                        }
                         Box(
                             modifier = Modifier
                                 .size(96.dp)
                                 .clip(CircleShape)
-                                .border(3.dp, Color(0xFFDFE104), CircleShape)
+                                .border(3.dp, avatarBorderBrush, CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
                                 .background(Color(0xFF18181B))
-                                .clickable { viewModel.showAvatarViewer = true },
+                                .clickable {
+                                    if (hasActiveStory) {
+                                        viewModel.showAvatarChoiceDialog = true
+                                    } else {
+                                        viewModel.showAvatarViewer = true
+                                    }
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             if (!user?.profilePic.isNullOrEmpty()) {
@@ -962,6 +982,78 @@ fun ProfileScreen(
             )
         }
 
+        // Story vs Profile Photo Choice Dialog (only shown when user has active stories)
+        if (viewModel.showAvatarChoiceDialog && viewModel.userActiveStories.isNotEmpty()) {
+            AlertDialog(
+                onDismissRequest = { viewModel.showAvatarChoiceDialog = false },
+                containerColor = Color(0xFF141418),
+                title = {
+                    Text("@${user?.username ?: "dj"}", color = Color.White, fontWeight = FontWeight.Black)
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                viewModel.showAvatarChoiceDialog = false
+                                viewModel.showProfileStoryViewer = true
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFDFE104),
+                                contentColor = Color.Black
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("View Story (${viewModel.userActiveStories.size})", fontWeight = FontWeight.Black)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.showAvatarChoiceDialog = false
+                                viewModel.showAvatarViewer = true
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Color(0xFFDFE104), modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("View Profile Photo", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { viewModel.showAvatarChoiceDialog = false }) {
+                        Text("Close", color = Color.Gray)
+                    }
+                }
+            )
+        }
+
+        // Profile Active Story Viewer
+        if (viewModel.showProfileStoryViewer && viewModel.userActiveStories.isNotEmpty() && user != null) {
+            val storiesViewModel: StoriesViewModel = hiltViewModel()
+            val group = StoryUserGroup(
+                authorId = user.uid,
+                authorUsername = user.username.ifBlank { user.name },
+                authorAvatar = user.profilePic.orEmpty(),
+                stories = viewModel.userActiveStories,
+                hasUnseen = true,
+                hasCloseFriends = viewModel.userActiveStories.any { it.audience == StoryAudienceType.CLOSE_FRIENDS.wireValue },
+                latestTimestampMs = viewModel.userActiveStories.maxOfOrNull { it.createdAt?.time ?: 0L } ?: 0L
+            )
+            InstagramStoryGroupViewer(
+                groups = listOf(group),
+                initialGroupIndex = 0,
+                viewModel = storiesViewModel,
+                onOpenUserProfile = { targetId ->
+                    viewModel.showProfileStoryViewer = false
+                    onOpenUserProfile?.invoke(targetId)
+                },
+                onAddYoursPrompt = { viewModel.showProfileStoryViewer = false },
+                onDismiss = { viewModel.showProfileStoryViewer = false }
+            )
+        }
+
         // Full Screen Cover Viewer Dialog
         if (viewModel.showCoverViewer) {
             FullScreenMediaViewer(
@@ -1732,6 +1824,14 @@ fun UploadDemoDialog(
                             checkedThumbColor = Color.Black,
                             checkedTrackColor = Color(0xFFDFE104)
                         )
+                    )
+                }
+                if (viewModel.error != null) {
+                    Text(
+                        text = viewModel.error ?: "",
+                        color = Color(0xFFFF6B6B),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

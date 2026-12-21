@@ -692,7 +692,8 @@ class ChatRepository @Inject constructor(
         height: Int = 0,
         durationMs: Long = 0L,
         caption: String = "",
-        expiryOption: ExpiryOption = ExpiryOption.NONE
+        expiryOption: ExpiryOption = ExpiryOption.NONE,
+        includeMediaDoc: Boolean = true
     ): Result<String> {
         val myUid = currentUserId ?: return Result.failure(IllegalStateException("User not authenticated"))
         if (expiryOption.requiresTrustedBackend && !BuildConfig.ENABLE_PRIVATE_DISAPPEARING_MEDIA) {
@@ -755,7 +756,7 @@ class ChatRepository @Inject constructor(
                 "senderAvatar" to myProfile?.profilePic,
                 "text" to previewText,
                 "messageType" to messageType,
-                "mediaId" to mediaRef.id,
+                "mediaId" to if (includeMediaDoc) mediaRef.id else "",
                 "mediaUrl" to if (hideUrlInMessageDoc) "" else mediaUrl,
                 "thumbnailUrl" to if (hideUrlInMessageDoc) "" else thumbnailUrl.ifBlank { if (messageType != "video") mediaUrl else "" },
                 "caption" to cleanCaption,
@@ -773,7 +774,9 @@ class ChatRepository @Inject constructor(
             )
 
             val batch = firestore.batch()
-            batch.set(mediaRef, mediaData)
+            if (includeMediaDoc) {
+                batch.set(mediaRef, mediaData)
+            }
             batch.set(msgRef, msgData)
             batch.update(
                 chatRef,

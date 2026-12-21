@@ -83,6 +83,24 @@ class StoryRepository @Inject constructor(
         }
     }
 
+    suspend fun getActiveStoriesForUser(authorUid: String): List<StoryDto> {
+        if (authorUid.isBlank()) return emptyList()
+        return try {
+            val now = Date()
+            firestore.collection("stories")
+                .whereEqualTo("authorId", authorUid)
+                .whereGreaterThan("expiresAt", now)
+                .limit(20)
+                .get()
+                .await()
+                .toObjects(StoryDto::class.java)
+                .filter { !it.isArchived && it.displayMediaUrl.isNotBlank() }
+                .sortedWith(compareBy<StoryDto> { it.createdAt?.time ?: 0L }.thenBy { it.slideIndex })
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     suspend fun getActiveStoryGroups(): Result<List<StoryUserGroup>> {
         return try {
             val myUid = currentUserId
@@ -90,7 +108,24 @@ class StoryRepository @Inject constructor(
             val nowMs = System.currentTimeMillis()
             val cutoffMillis = nowMs - 24 * 60 * 60 * 1000L
 
-            val rawStories = try {
+            val storyMap = linkedMapOf<String, StoryDto>()
+
+            // 1. Always fetch own active stories first (always permitted by firestore.rules)
+            if (!myUid.isNullOrBlank()) {
+                try {
+                    firestore.collection("stories")
+                        .whereEqualTo("authorId", myUid)
+                        .limit(20)
+                        .get()
+                        .await()
+                        .toObjects(StoryDto::class.java)
+                        .forEach { if (it.id.isNotBlank()) storyMap[it.id] = it }
+                } catch (_: Exception) {
+                }
+            }
+
+            // 2. Fetch non-expired stories (matches firestore.rules: expiresAt > request.time)
+            try {
                 firestore.collection("stories")
                     .whereGreaterThan("expiresAt", now)
                     .orderBy("expiresAt", Query.Direction.DESCENDING)
@@ -98,19 +133,41 @@ class StoryRepository @Inject constructor(
                     .get()
                     .await()
                     .toObjects(StoryDto::class.java)
+                    .forEach { if (it.id.isNotBlank()) storyMap[it.id] = it }
             } catch (_: Exception) {
-                firestore.collection("stories")
-                    .limit(60)
-                    .get()
-                    .await()
-                    .toObjects(StoryDto::class.java)
-                    .filter { story ->
-                        val expiry = story.expiresAt?.time ?: (story.createdAt?.time?.plus(24 * 60 * 60 * 1000L) ?: Long.MAX_VALUE)
-                        expiry > nowMs && (story.createdAt == null || story.createdAt.time >= cutoffMillis)
-                    }
+                // If a single private/followers story rejects the broad query, fetch active public stories safely
+                try {
+                    firestore.collection("stories")
+                        .whereEqualTo("audience", StoryAudienceType.EVERYONE.wireValue)
+                        .whereGreaterThan("expiresAt", now)
+                        .limit(80)
+                        .get()
+                        .await()
+                        .toObjects(StoryDto::class.java)
+                        .forEach { if (it.id.isNotBlank()) storyMap[it.id] = it }
+                } catch (_: Exception) {
+                }
             }
 
             val followingSet = if (myUid != null) getFollowingSet(myUid) else emptySet()
+
+            // 3. Always include followed users' active stories per chunk so one restricted author never hides others
+            if (followingSet.isNotEmpty()) {
+                followingSet.chunked(10).forEach { chunk ->
+                    try {
+                        firestore.collection("stories")
+                            .whereIn("authorId", chunk)
+                            .whereGreaterThan("expiresAt", now)
+                            .get()
+                            .await()
+                            .toObjects(StoryDto::class.java)
+                            .forEach { if (it.id.isNotBlank()) storyMap[it.id] = it }
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            val rawStories = storyMap.values.toList()
             val closeFriendCache = mutableMapOf<String, Boolean>()
             val blockedCache = mutableMapOf<String, Boolean>()
             val privateCache = mutableMapOf<String, Boolean>()
@@ -420,12 +477,15 @@ class StoryRepository @Inject constructor(
         val myUid = currentUserId ?: return
         if (storyId.isBlank()) return
         runCatching {
+            val storyRef = firestore.collection("stories").document(storyId)
+            val storyDoc = storyRef.get().await()
+            if (storyDoc.getString("authorId") == myUid) return
+
             val userDoc = firestore.collection("users").document(myUid).get().await()
             val username = userDoc.getString("username") ?: "dj"
             val name = userDoc.getString("name") ?: username
             val avatar = userDoc.getString("profile_pic") ?: userDoc.getString("profilePic") ?: ""
 
-            val storyRef = firestore.collection("stories").document(storyId)
             storyRef.collection("views").document(myUid).set(
                 mapOf(
                     "uid" to myUid,
@@ -568,7 +628,24 @@ class StoryRepository @Inject constructor(
             val storySnap = firestore.collection("stories").document(storyId).get().await()
             val story = storySnap.toObject(StoryDto::class.java)
             val viewsSnap = firestore.collection("stories").document(storyId).collection("views").get().await()
-            val viewers = viewsSnap.toObjects(StoryViewerRecord::class.java)
+            val subViewers = viewsSnap.toObjects(StoryViewerRecord::class.java)
+            val byUid = linkedMapOf<String, StoryViewerRecord>()
+            subViewers.forEach { if (it.uid.isNotBlank()) byUid[it.uid] = it }
+
+            // Resolve any viewer UIDs from story.viewers that lack a views subcollection doc
+            val missingUids = story?.viewers.orEmpty().filter { it.isNotBlank() && !byUid.containsKey(it) && it != story?.authorId }
+            for (uid in missingUids.take(30)) {
+                val uDoc = runCatching { firestore.collection("users").document(uid).get().await() }.getOrNull()
+                val uname = uDoc?.getString("username")?.ifBlank { uid.take(8) } ?: uid.take(8)
+                val avatar = uDoc?.getString("profile_pic") ?: uDoc?.getString("profilePic") ?: ""
+                byUid[uid] = StoryViewerRecord(
+                    uid = uid,
+                    username = uname,
+                    avatar = avatar,
+                    liked = story?.likedBy?.contains(uid) == true
+                )
+            }
+            val viewers = byUid.values.filter { it.uid != story?.authorId }
             val responses = getStickerResponses(storyId).getOrDefault(emptyList())
             val repliesCount = runCatching {
                 firestore.collection("storyReplies").whereEqualTo("storyId", storyId).get().await().size()
@@ -576,7 +653,7 @@ class StoryRepository @Inject constructor(
 
             Result.success(
                 StoryInsightsSummary(
-                    totalViews = maxOf(viewers.size, story?.viewers?.size ?: 0),
+                    totalViews = maxOf(viewers.size, story?.viewers?.count { it != story.authorId } ?: 0),
                     uniqueViewers = viewers.map { it.uid }.distinct().size,
                     likesCount = story?.likedBy?.size ?: viewers.count { it.liked },
                     reactionsCount = viewers.count { it.reactionEmoji.isNotBlank() },
