@@ -14,8 +14,8 @@ import {
   Video,
   WifiOff,
 } from 'lucide-react';
-import { useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CreateKlypModal } from '../components/CreateKlypModal';
 import { CreatePostModal } from '../components/CreatePostModal';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -50,7 +50,12 @@ export function AppShell() {
   const [postOpen, setPostOpen] = useState(false);
   const [klypOpen, setKlypOpen] = useState(false);
 
+  const navigate = useNavigate();
   const location = useLocation();
+  const navBarRef = useRef<HTMLDivElement | null>(null);
+  const [dragPct, setDragPct] = useState<number | null>(null);
+  const dragMovedRef = useRef(false);
+
   const activeMobileSlot = (() => {
     const p = location.pathname;
     if (p === '/') return 0;
@@ -59,6 +64,27 @@ export function AppShell() {
     if (p.startsWith('/profile')) return 4;
     return -1;
   })();
+
+  const updateDragFromClientX = (clientX: number) => {
+    const el = navBarRef.current;
+    if (!el) return -1;
+    const rect = el.getBoundingClientRect();
+    const innerWidth = rect.width - 12;
+    const slotW = innerWidth / 5;
+    if (slotW <= 0) return -1;
+    const raw = (clientX - rect.left - 6 - slotW / 2) / slotW;
+    const clamped = Math.max(0, Math.min(4, raw));
+    setDragPct(clamped * 100);
+    return Math.round(clamped);
+  };
+
+  const navigateSlot = (slot: number) => {
+    if (slot === 0) navigate('/');
+    else if (slot === 1) navigate('/klyps');
+    else if (slot === 2) setCreateMenuOpen(true);
+    else if (slot === 3) navigate('/events');
+    else if (slot === 4) navigate('/profile');
+  };
 
   return (
     <div className="flex min-h-[100dvh] bg-[#0A0A0C] text-[#F0F0F5]">
@@ -185,14 +211,42 @@ export function AppShell() {
         aria-label="Bottom navigation"
         className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(10px+var(--safe-bottom))] md:hidden"
       >
-        <div className="dk-glass-bar pointer-events-auto relative mx-auto grid h-16 max-w-md grid-cols-5 items-center rounded-[32px] p-1.5">
-          {activeMobileSlot >= 0 && (
+        <div
+          ref={navBarRef}
+          onPointerDown={(e) => {
+            dragMovedRef.current = false;
+            (e.currentTarget as HTMLDivElement).setPointerCapture?.(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (!(e.buttons & 1) && e.pointerType === 'mouse') return;
+            if (dragPct === null && Math.abs(e.movementX) < 2) return;
+            dragMovedRef.current = true;
+            updateDragFromClientX(e.clientX);
+          }}
+          onPointerUp={(e) => {
+            if (dragMovedRef.current) {
+              const target = updateDragFromClientX(e.clientX);
+              setDragPct(null);
+              dragMovedRef.current = false;
+              if (target >= 0) navigateSlot(target);
+            } else {
+              setDragPct(null);
+            }
+          }}
+          onPointerCancel={() => {
+            setDragPct(null);
+            dragMovedRef.current = false;
+          }}
+          className="dk-glass-bar pointer-events-auto relative mx-auto grid h-16 max-w-md touch-none grid-cols-5 items-center rounded-[32px] p-1.5"
+        >
+          {(activeMobileSlot >= 0 || dragPct !== null) && (
             <span
               aria-hidden="true"
               className="dk-glass-pill pointer-events-none absolute inset-y-1.5 left-1.5 rounded-[24px]"
               style={{
                 width: 'calc((100% - 12px) / 5)',
-                transform: `translateX(${activeMobileSlot * 100}%)`,
+                transform: `translateX(${dragPct !== null ? dragPct : activeMobileSlot * 100}%) scale(${dragPct !== null ? '1.08, 1.12' : '1, 1'})`,
+                transition: dragPct !== null ? 'none' : undefined,
               }}
             />
           )}
