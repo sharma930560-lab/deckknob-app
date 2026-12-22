@@ -18,8 +18,8 @@ android {
         applicationId = "com.deckknob.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = overrideVersionCode ?: 22
-        versionName = overrideVersionName ?: "1.0.21"
+        versionCode = overrideVersionCode ?: 23
+        versionName = overrideVersionName ?: "1.0.22"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

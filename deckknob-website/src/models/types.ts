@@ -61,9 +61,21 @@ export interface StoryItem {
   mediaType: 'image' | 'video';
   caption?: string;
   viewers: string[];
+  likedBy?: string[];
+  isArchived?: boolean;
   createdAtMs: number;
   expiresAtMs: number;
   seenByMe?: boolean;
+}
+
+export interface StoryHighlight {
+  id: string;
+  ownerId: string;
+  title: string;
+  coverUrl: string;
+  storyIds: string[];
+  orderIndex: number;
+  createdAtMs: number;
 }
 
 export interface KlypItem {
@@ -125,10 +137,23 @@ export interface EventItem {
 
 export interface NotificationItem {
   id: string;
-  type: 'like' | 'comment' | 'follow' | 'mention' | 'message' | 'event' | 'system';
+  type:
+    | 'like'
+    | 'comment'
+    | 'story_like'
+    | 'story_reply'
+    | 'follow'
+    | 'follow_request'
+    | 'follow_accepted'
+    | 'mention'
+    | 'message'
+    | 'event'
+    | 'system';
+  fromUid?: string;
   actorName: string;
   actorAvatar: string;
   message: string;
+  referenceId?: string;
   targetRoute: string;
   read: boolean;
   createdAtMs: number;

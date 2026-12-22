@@ -446,14 +446,67 @@ fun KlypItem(
                 onClick = { viewModel.toggleMute() }
             )
 
-            // Owner Delete Klyp Button
-            if (reel.authorId == viewModel.currentUserId) {
+            // 3-Dot Options Menu (Share / Save / View Profile / Owner Delete)
+            var showReelMenu by remember { mutableStateOf(false) }
+            Box {
                 ActionRailItem(
-                    icon = Icons.Default.Delete,
-                    label = "Delete",
-                    tint = Color(0xFFFF453A),
-                    onClick = { viewModel.deleteReel(reel.id) }
+                    icon = Icons.Default.MoreVert,
+                    label = "More",
+                    tint = Color.White,
+                    onClick = { showReelMenu = true }
                 )
+                DropdownMenu(
+                    expanded = showReelMenu,
+                    onDismissRequest = { showReelMenu = false },
+                    modifier = Modifier.background(Color(0xFF18181B))
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(if (reel.isBookmarked) "Unsave Klyp" else "Save Klyp", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(
+                                if (reel.isBookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                                contentDescription = null,
+                                tint = DeckKnobYellow
+                            )
+                        },
+                        onClick = {
+                            showReelMenu = false
+                            viewModel.toggleBookmark(reel)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share Klyp", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Share, contentDescription = null, tint = Color.White)
+                        },
+                        onClick = {
+                            showReelMenu = false
+                            shareKlyp(context, reel)
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("View Profile", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.White)
+                        },
+                        onClick = {
+                            showReelMenu = false
+                            onOpenUserProfile(reel.authorId)
+                        }
+                    )
+                    if (reel.authorId == viewModel.currentUserId) {
+                        DropdownMenuItem(
+                            text = { Text("Delete Klyp", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFFF453A))
+                            },
+                            onClick = {
+                                showReelMenu = false
+                                viewModel.deleteReel(reel.id)
+                            }
+                        )
+                    }
+                }
             }
         }
 

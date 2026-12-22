@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { StoryHighlightsRow } from '../components/StoryHighlightsRow';
 import { StoryViewerModal } from '../components/StoryViewerModal';
 import { useToast } from '../contexts/ToastContext';
 import type { DJTrackDto, DeckKnobUser, KlypItem, PostItem, StoryItem } from '../models/types';
@@ -425,6 +426,15 @@ export function ProfilePage() {
             <p className="text-[10px] font-bold tracking-wider text-[#8E8E9F]">FOLLOWING</p>
           </button>
         </div>
+
+        {/* Story Highlights (synced with Android storyHighlights collection) */}
+        {targetUid && (
+          <StoryHighlightsRow
+            ownerUid={targetUid}
+            isOwnProfile={isOwnProfile}
+            currentUser={authUser}
+          />
+        )}
       </div>
 
       {/* 5 Content Tabs matching Android (Posts / Klyps / Saved / DJ Demos / Calendar) */}

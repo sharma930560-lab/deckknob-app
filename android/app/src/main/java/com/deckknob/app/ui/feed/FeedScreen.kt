@@ -1449,21 +1449,55 @@ fun PostCard(
 
             }
 
-            if (isOwnPost) {
-                Spacer(modifier = Modifier.weight(1f))
-                Box {
-                    IconButton(onClick = { showPostMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Post options",
-                            tint = Color.Gray
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showPostMenu,
-                        onDismissRequest = { showPostMenu = false },
-                        modifier = Modifier.background(Color(0xFF18181B))
-                    ) {
+            Spacer(modifier = Modifier.weight(1f))
+            Box {
+                IconButton(onClick = { showPostMenu = true }) {
+                    Icon(
+                        imageVector = Icons.Default.MoreVert,
+                        contentDescription = "Post options",
+                        tint = Color.Gray
+                    )
+                }
+                DropdownMenu(
+                    expanded = showPostMenu,
+                    onDismissRequest = { showPostMenu = false },
+                    modifier = Modifier.background(Color(0xFF18181B))
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Save / Unsave", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(Icons.Default.BookmarkBorder, contentDescription = null, tint = DeckKnobYellow)
+                        },
+                        onClick = {
+                            showPostMenu = false
+                            onToggleBookmark()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Share Post", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Share, contentDescription = null, tint = Color.White)
+                        },
+                        onClick = {
+                            showPostMenu = false
+                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, "Check out this post on DECKKNOB: ${post.caption}\nhttps://deckknob.com")
+                            }
+                            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Post"))
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("View Profile", color = Color.White, fontWeight = FontWeight.SemiBold) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Person, contentDescription = null, tint = Color.White)
+                        },
+                        onClick = {
+                            showPostMenu = false
+                            onOpenAuthorProfile(post.authorId)
+                        }
+                    )
+                    if (isOwnPost) {
                         DropdownMenuItem(
                             text = { Text("Delete Post", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold) },
                             leadingIcon = {

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Eye, Heart, Loader2, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Heart, Loader2, Send, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { DeckKnobUser, StoryItem } from '../models/types';
@@ -39,6 +39,11 @@ export function StoryViewerModal({
   const [viewers, setViewers] = useState<ViewerEntry[]>([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [liked, setLiked] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [sendingReply, setSendingReply] = useState(false);
+  const [replySent, setReplySent] = useState(false);
+  const [replyFocused, setReplyFocused] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const navigate = useNavigate();
   const story = stories[index];
@@ -53,6 +58,9 @@ export function StoryViewerModal({
     setProgress(0);
     setShowViewers(false);
     setViewers([]);
+    setLiked(Boolean(currentUser?.uid && story.likedBy?.includes(currentUser.uid)));
+    setReplyText('');
+    setReplySent(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [story?.id]);
 
@@ -73,7 +81,7 @@ export function StoryViewerModal({
   }, [story?.id, story?.authorId, isOwner, story?.viewers]);
 
   useEffect(() => {
-    if (!story || paused || showViewers) return;
+    if (!story || paused || showViewers || replyFocused) return;
     const timer = window.setInterval(() => {
       setProgress((prev) => {
         if (prev >= 100) {
@@ -85,7 +93,7 @@ export function StoryViewerModal({
       });
     }, 100);
     return () => window.clearInterval(timer);
-  }, [index, paused, showViewers, stories.length, story, onClose]);
+  }, [index, paused, showViewers, replyFocused, stories.length, story, onClose]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -258,6 +266,63 @@ export function StoryViewerModal({
               Delete
             </button>
           </div>
+        )}
+
+        {/* Viewer Reply + Like Bar (non-owner) */}
+        {!isOwner && currentUser && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!replyText.trim() || sendingReply) return;
+              setSendingReply(true);
+              try {
+                await firestoreService.sendStoryReply(story, currentUser, replyText);
+                setReplyText('');
+                setReplySent(true);
+                window.setTimeout(() => setReplySent(false), 1800);
+              } catch {
+                // ignore transient send error
+              } finally {
+                setSendingReply(false);
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-x-3 bottom-4 z-20 flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={replyText}
+              onChange={(e) => setReplyText(e.target.value)}
+              onFocus={() => setReplyFocused(true)}
+              onBlur={() => setReplyFocused(false)}
+              placeholder={replySent ? 'Reply sent!' : `Reply to @${story.authorUsername}...`}
+              className="min-w-0 flex-1 rounded-full border border-white/25 bg-black/65 px-4 py-2.5 text-sm text-white placeholder-white/60 backdrop-blur-md focus:border-[#DFE104] focus:outline-none"
+            />
+            <button
+              type="button"
+              aria-label={liked ? 'Unlike story' : 'Like story'}
+              onClick={async () => {
+                const prev = liked;
+                setLiked(!prev);
+                try {
+                  await firestoreService.toggleStoryLike(story.id, currentUser, prev, story.authorId);
+                } catch {
+                  setLiked(prev);
+                }
+              }}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black/65 backdrop-blur-md"
+            >
+              <Heart className={`h-5 w-5 transition ${liked ? 'fill-rose-500 text-rose-500 scale-110' : 'text-white'}`} />
+            </button>
+            <button
+              type="submit"
+              disabled={!replyText.trim() || sendingReply}
+              aria-label="Send reply"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#DFE104] text-[#0A0A0C] disabled:opacity-40"
+            >
+              {sendingReply ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+            </button>
+          </form>
         )}
 
         {/* Tap zones */}

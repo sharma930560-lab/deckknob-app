@@ -7,6 +7,7 @@ import {
   Search,
   Share2,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -333,7 +334,25 @@ export function FeedPage() {
                   </button>
 
                   {menuPostId === post.id && (
-                    <div className="absolute right-4 top-12 z-20 w-40 rounded-xl border border-[#24242D] bg-[#0D0D10] p-1.5 shadow-xl">
+                    <div className="absolute right-4 top-12 z-20 w-48 rounded-xl border border-[#24242D] bg-[#0D0D10] p-1.5 shadow-xl">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMenuPostId(null);
+                          if (!user) return;
+                          const next = !savedIds.has(post.id);
+                          try {
+                            await firestoreService.togglePostSave(post.id, user.uid, next);
+                            showToast(next ? 'Saved to vault.' : 'Removed from saved.', 'success');
+                          } catch {
+                            showToast('Could not update saved state.', 'error');
+                          }
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#F0F0F5] hover:bg-[#1E1E26]"
+                      >
+                        <Bookmark className="h-3.5 w-3.5" />
+                        {savedIds.has(post.id) ? 'Unsave post' : 'Save post'}
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleShare(post)}
@@ -342,10 +361,27 @@ export function FeedPage() {
                         <Share2 className="h-3.5 w-3.5" />
                         Copy link
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuPostId(null);
+                          navigate(`/profile/${post.authorId}`);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#F0F0F5] hover:bg-[#1E1E26]"
+                      >
+                        <User className="h-3.5 w-3.5" />
+                        View profile
+                      </button>
                       {isOwner && (
                         <button
                           type="button"
-                          onClick={() => handleDeletePost(post)}
+                          onClick={() => {
+                            if (window.confirm('Delete this post permanently?')) {
+                              void handleDeletePost(post);
+                            } else {
+                              setMenuPostId(null);
+                            }
+                          }}
                           className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#FF453A] hover:bg-[#2A1111]"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

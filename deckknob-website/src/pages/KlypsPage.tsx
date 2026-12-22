@@ -4,11 +4,13 @@ import {
   ChevronUp,
   Loader2,
   MessageCircle,
+  MoreVertical,
   Pause,
   Play,
   Plus,
   Share2,
   Trash2,
+  User,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -50,6 +52,7 @@ export function KlypsPage() {
   const [createKlypOpen, setCreateKlypOpen] = useState(false);
   const [failedAvatars, setFailedAvatars] = useState<Set<string>>(new Set());
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const touchStartY = useRef<number | null>(null);
@@ -345,17 +348,54 @@ export function KlypsPage() {
             <Share2 className="h-5 w-5" />
           </button>
 
-          {isOwner && (
+          <div className="relative">
             <button
               type="button"
-              disabled={deletingId === current.id}
-              onClick={() => void handleDelete(current)}
-              aria-label="Delete Klyp"
-              className="touch-target flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-[#FF453A] backdrop-blur disabled:opacity-40"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Klyp options"
+              className="touch-target flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur"
             >
-              <Trash2 className="h-5 w-5" />
+              <MoreVertical className="h-5 w-5" />
             </button>
-          )}
+
+            {menuOpen && (
+              <div className="absolute bottom-12 right-0 z-30 w-44 rounded-xl border border-[#24242D] bg-[#0D0D10] p-1.5 shadow-2xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleShare(current);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#F0F0F5] hover:bg-[#1E1E26]"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Copy link
+                </button>
+                <Link
+                  to={`/profile/${current.authorId}`}
+                  onClick={() => setMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#F0F0F5] hover:bg-[#1E1E26]"
+                >
+                  <User className="h-3.5 w-3.5" />
+                  View profile
+                </Link>
+                {isOwner && (
+                  <button
+                    type="button"
+                    disabled={deletingId === current.id}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void handleDelete(current);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#FF453A] hover:bg-[#2A1111] disabled:opacity-40"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Klyp
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Navigation Arrows & Create Klyp (+) */}
