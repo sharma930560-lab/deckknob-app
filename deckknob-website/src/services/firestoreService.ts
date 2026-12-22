@@ -224,6 +224,7 @@ export const firestoreService = {
     const mapStory = (d: { id: string; data: () => Record<string, unknown> }): StoryItem => {
       const x = d.data();
       const viewers: string[] = Array.isArray(x.viewers) ? (x.viewers as string[]) : [];
+      const likedBy: string[] = Array.isArray(x.likedBy) ? (x.likedBy as string[]) : [];
       return {
         id: d.id,
         authorId: String(x.authorId ?? ''),
@@ -233,6 +234,8 @@ export const firestoreService = {
         mediaType: ((x.mediaType ?? x.media_type) === 'video' ? 'video' : 'image') as 'image' | 'video',
         caption: x.caption ? String(x.caption) : undefined,
         viewers,
+        likedBy,
+        isArchived: Boolean(x.isArchived),
         createdAtMs: toMillis(x.createdAt),
         expiresAtMs: toMillis(x.expiresAt),
         seenByMe: currentUid ? viewers.includes(currentUid) : false,
@@ -242,7 +245,7 @@ export const firestoreService = {
     const emit = () => {
       const now = Date.now();
       const items = Array.from(activeById.values())
-        .filter((s) => s.mediaUrl && (s.expiresAtMs === 0 || s.expiresAtMs > now))
+        .filter((s) => !s.isArchived && s.mediaUrl && (s.expiresAtMs === 0 || s.expiresAtMs > now))
         .sort((a, b) => {
           if (currentUid) {
             const aMine = a.authorId === currentUid ? 1 : 0;

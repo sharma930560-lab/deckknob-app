@@ -86,15 +86,17 @@ class StoryRepository @Inject constructor(
     suspend fun getActiveStoriesForUser(authorUid: String): List<StoryDto> {
         if (authorUid.isBlank()) return emptyList()
         return try {
-            val now = Date()
+            val nowMs = System.currentTimeMillis()
             firestore.collection("stories")
                 .whereEqualTo("authorId", authorUid)
-                .whereGreaterThan("expiresAt", now)
-                .limit(20)
+                .limit(30)
                 .get()
                 .await()
                 .toObjects(StoryDto::class.java)
-                .filter { !it.isArchived && it.displayMediaUrl.isNotBlank() }
+                .filter { story ->
+                    val exp = story.expiresAt?.time ?: Long.MAX_VALUE
+                    !story.isArchived && exp > nowMs && story.displayMediaUrl.isNotBlank()
+                }
                 .sortedWith(compareBy<StoryDto> { it.createdAt?.time ?: 0L }.thenBy { it.slideIndex })
         } catch (_: Exception) {
             emptyList()
@@ -135,11 +137,10 @@ class StoryRepository @Inject constructor(
                     .toObjects(StoryDto::class.java)
                     .forEach { if (it.id.isNotBlank()) storyMap[it.id] = it }
             } catch (_: Exception) {
-                // If a single private/followers story rejects the broad query, fetch active public stories safely
+                // Single-field query fallback (no composite index required)
                 try {
                     firestore.collection("stories")
                         .whereEqualTo("audience", StoryAudienceType.EVERYONE.wireValue)
-                        .whereGreaterThan("expiresAt", now)
                         .limit(80)
                         .get()
                         .await()
@@ -151,13 +152,13 @@ class StoryRepository @Inject constructor(
 
             val followingSet = if (myUid != null) getFollowingSet(myUid) else emptySet()
 
-            // 3. Always include followed users' active stories per chunk so one restricted author never hides others
+            // 3. Always include followed users' active stories per chunk (no composite index required)
             if (followingSet.isNotEmpty()) {
                 followingSet.chunked(10).forEach { chunk ->
                     try {
                         firestore.collection("stories")
                             .whereIn("authorId", chunk)
-                            .whereGreaterThan("expiresAt", now)
+                            .limit(60)
                             .get()
                             .await()
                             .toObjects(StoryDto::class.java)
