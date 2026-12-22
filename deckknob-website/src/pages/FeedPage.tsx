@@ -13,6 +13,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CommentDrawer } from '../components/CommentDrawer';
+import { ChristmasHeroBanner, ChristmasSectionDivider } from '../components/ChristmasThemeOverlay';
 import { CreatePostModal } from '../components/CreatePostModal';
 import { FlameLikeButton } from '../components/FlameLikeButton';
 import { FeedSkeleton } from '../components/LoadingSkeleton';
@@ -180,6 +181,9 @@ export function FeedPage() {
         </div>
       </div>
 
+      {/* Cinematic Christmas DJ Festival Hero */}
+      <ChristmasHeroBanner imageUrl="/assets/christmas-hero.jpg" />
+
       {/* Stories Strip (Android StoriesStrip parity) */}
       <section aria-label="Stories" className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
         <button
@@ -187,7 +191,7 @@ export function FeedPage() {
           onClick={() => setStoryEditorOpen(true)}
           className="flex w-16 shrink-0 flex-col items-center gap-1.5"
         >
-          <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-[#DFE104]/60 bg-[#141418]">
+          <div className="relative flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-[#D8B46A]/70 bg-[#141418]">
             <Plus className="h-6 w-6 text-[#DFE104]" />
           </div>
           <span className="truncate text-[11px] font-medium text-[#8E8E9F]">Your story</span>
@@ -201,8 +205,8 @@ export function FeedPage() {
             className="flex w-16 shrink-0 flex-col items-center gap-1.5"
           >
             <div
-              className={`h-16 w-16 rounded-full p-[2px] ${
-                story.seenByMe ? 'bg-[#24242D]' : 'bg-gradient-to-tr from-[#DFE104] via-[#00F0FF] to-[#FF0055]'
+              className={`h-16 w-16 rounded-full p-[2.5px] ${
+                story.seenByMe ? 'bg-[#24242D]' : 'dk-xmas-story-ring'
               }`}
             >
               <div className="h-full w-full overflow-hidden rounded-full border-2 border-[#0A0A0C] bg-[#1E1E26]">
@@ -221,6 +225,8 @@ export function FeedPage() {
           </button>
         ))}
       </section>
+
+      <ChristmasSectionDivider label="Winter Feed" />
 
       {/* Genre Tabs (Android uppercase GENRE_TABS parity) + Mobile + Post */}
       <section aria-label="Genres" className="flex items-center gap-2">
@@ -288,7 +294,7 @@ export function FeedPage() {
             return (
               <article
                 key={post.id}
-                className="overflow-hidden rounded-2xl border border-[#24242D] bg-[#141418]"
+                className="dk-xmas-card overflow-hidden rounded-2xl border border-[#24242D]"
               >
                 <div className="relative flex items-center justify-between px-4 py-3">
                   <button

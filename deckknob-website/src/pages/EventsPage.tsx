@@ -1,5 +1,6 @@
 import { Calendar, Edit, MapPin, MoreVertical, Plus, Search, Share2, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { ChristmasPageHeader } from '../components/ChristmasThemeOverlay';
 import { useToast } from '../contexts/ToastContext';
 import { DECKKNOB_GENRES, type EventItem } from '../models/types';
 import { firestoreService } from '../services/firestoreService';
@@ -143,20 +144,22 @@ export function EventsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-4 py-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-black tracking-wide text-[#F0F0F5]">LIVE EVENTS</h1>
-          <p className="text-sm text-[#8E8E9F]">Club nights, warehouse sets, and DJ showcases.</p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#DFE104] px-4 py-2.5 text-xs font-black text-[#0A0A0C]"
-        >
-          <Plus className="h-4 w-4" />
-          HOST AN EVENT
-        </button>
-      </div>
+      <ChristmasPageHeader
+        eyebrow="Winter Festival Season"
+        title="LIVE EVENTS"
+        subtitle="Club nights, winter sets, and DJ showcases."
+        imageUrl="/assets/christmas-events-bg.jpg"
+        rightSlot={
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#DFE104] px-4 py-2.5 text-xs font-black text-[#0A0A0C] shadow-[0_6px_18px_rgba(223,225,4,0.28)]"
+          >
+            <Plus className="h-4 w-4" />
+            HOST AN EVENT
+          </button>
+        }
+      />
 
       {/* Search + Genre Filters */}
       <div className="space-y-3">

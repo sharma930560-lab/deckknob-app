@@ -393,6 +393,11 @@ fun FeedScreen(
                     AnnouncementBanner(bannerConfig = remoteConfig.announcementBanner)
                 }
 
+                // Extreme Christmas Winter Festival Hero Card
+                item {
+                    com.deckknob.app.ui.components.ChristmasHeroCard()
+                }
+
                 // 1. Editorial Hero Banner (Website Parity)
 
                 item {

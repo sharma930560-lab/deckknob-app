@@ -132,7 +132,12 @@ export function StoryViewerModal({
       role="dialog"
       aria-modal="true"
       aria-label="Story viewer"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 pt-safe pb-safe"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#08090D]/95 pt-safe pb-safe"
+      style={{
+        backgroundImage:
+          'radial-gradient(50% 45% at 15% 20%, rgba(139,16,37,0.22) 0%, transparent 70%),' +
+          'radial-gradient(50% 45% at 85% 80%, rgba(8,118,83,0.22) 0%, transparent 70%)',
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           if (showViewers) setShowViewers(false);
@@ -155,7 +160,7 @@ export function StoryViewerModal({
       }}
     >
       <div
-        className="relative h-full w-full max-w-md overflow-hidden bg-[#0A0A0C] sm:h-[88dvh] sm:rounded-3xl sm:border sm:border-[#24242D]"
+        className="relative h-full w-full max-w-md overflow-hidden bg-[#08090D] shadow-[0_24px_64px_rgba(0,0,0,0.85)] sm:h-[88dvh] sm:rounded-3xl sm:border sm:border-[#D8B46A]/35"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Progress Bars */}

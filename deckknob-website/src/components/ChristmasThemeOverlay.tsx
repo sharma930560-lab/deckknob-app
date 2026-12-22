@@ -223,3 +223,167 @@ export function ChristmasTopGarland() {
     </div>
   );
 }
+
+/** Animated 5-bar festival equalizer */
+export function ChristmasEqualizer({ bars = 5, className = '' }: { bars?: number; className?: string }) {
+  return (
+    <div aria-hidden="true" className={`flex h-6 items-end gap-1 ${className}`}>
+      {Array.from({ length: bars }, (_, i) => (
+        <span
+          key={i}
+          className="dk-eq-bar w-1 rounded-full"
+          style={{
+            height: `${55 + (i % 3) * 18}%`,
+            background:
+              i % 3 === 0 ? '#DFE104' : i % 3 === 1 ? '#D8B46A' : '#BDEBFF',
+            animationDelay: `${i * 0.14}s`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Cinematic Christmas DJ Festival hero banner (Feed / Home header) */
+export function ChristmasHeroBanner({ imageUrl }: { imageUrl?: string }) {
+  return (
+    <section
+      aria-label="Christmas Winter Festival"
+      className="relative overflow-hidden rounded-3xl border border-[#D8B46A]/30 bg-[#08090D] shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
+    >
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55"
+        />
+      )}
+
+      {/* Atmospheric crimson / pine / champagne volumetric stage lighting */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(55% 95% at 12% 18%, rgba(139,16,37,0.52) 0%, transparent 65%),' +
+            'radial-gradient(50% 90% at 90% 85%, rgba(8,118,83,0.48) 0%, transparent 65%),' +
+            'linear-gradient(125deg, rgba(8,9,13,0.82) 0%, rgba(8,9,13,0.45) 55%, rgba(8,9,13,0.88) 100%)',
+        }}
+      />
+
+      {/* Sweeping golden spotlight sheen */}
+      <div className="dk-xmas-hero-sweep" />
+
+      <div className="relative z-10 flex items-center justify-between gap-4 px-5 py-6 sm:px-7 sm:py-7">
+        <div className="min-w-0">
+          <p className="inline-flex items-center gap-1.5 rounded-full border border-[#D8B46A]/35 bg-[#D8B46A]/10 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-[0.16em] text-[#D8B46A]">
+            Winter Festival Edition
+          </p>
+          <h2 className="mt-2.5 text-xl font-black tracking-tight text-[#FFF8EE] sm:text-2xl">
+            FEEL THE <span className="text-[#DFE104]">CHRISTMAS</span> BEAT
+          </h2>
+          <p className="mt-1 text-xs font-medium text-[#BDEBFF]/85 sm:text-sm">
+            Where Christmas meets the rhythm.
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center justify-center rounded-2xl border border-[#D8B46A]/25 bg-black/40 p-3 backdrop-blur-md">
+          <ChristmasEqualizer bars={6} className="h-8" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Subtle gold & crystal geometric section divider (zero emojis) */
+export function ChristmasSectionDivider({ label }: { label?: string }) {
+  return (
+    <div aria-hidden="true" className="flex items-center gap-3 py-1">
+      <span className="h-px flex-1 bg-gradient-to-r from-transparent via-[#D8B46A]/35 to-[#D8B46A]/15" />
+      {label ? (
+        <span className="text-[10px] font-black uppercase tracking-[0.2em] text-[#D8B46A]/85">
+          {label}
+        </span>
+      ) : (
+        <span className="h-1.5 w-1.5 rotate-45 border border-[#D8B46A]/70 bg-[#DFE104]/30" />
+      )}
+      <span className="h-px flex-1 bg-gradient-to-l from-transparent via-[#D8B46A]/35 to-[#D8B46A]/15" />
+    </div>
+  );
+}
+
+/** Tasteful vector pine branch corner accent for cards/sidebars */
+export function ChristmasPineCorner({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 80 48"
+      fill="none"
+      aria-hidden="true"
+      className={`pointer-events-none select-none ${className}`}
+    >
+      <path d="M2 6 C22 8, 48 16, 74 34" stroke="#087653" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M10 8 L4 20 M18 11 L11 24 M28 14 L22 27 M40 19 L34 31 M52 24 L48 36" stroke="#0B9B6D" strokeWidth="1.6" strokeLinecap="round" opacity="0.8" />
+      <path d="M14 9 L24 3 M26 13 L38 7 M38 18 L50 13 M52 25 L64 21" stroke="#087653" strokeWidth="1.5" strokeLinecap="round" opacity="0.7" />
+      <circle cx="24" cy="18" r="3.6" fill="#C32135" />
+      <circle cx="23" cy="17" r="1.1" fill="#FFF8EE" opacity="0.85" />
+      <circle cx="46" cy="24" r="3.2" fill="#D8B46A" />
+      <circle cx="45" cy="23" r="1" fill="#FFF8EE" opacity="0.9" />
+      <circle cx="62" cy="30" r="2.2" fill="#DFE104" opacity="0.85" />
+    </svg>
+  );
+}
+
+/** Reusable cinematic page header with optional festival photograph */
+export function ChristmasPageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  imageUrl,
+  rightSlot,
+}: {
+  eyebrow: string;
+  title: string;
+  subtitle?: string;
+  imageUrl?: string;
+  rightSlot?: React.ReactNode;
+}) {
+  return (
+    <div className="dk-xmas-studio-banner relative overflow-hidden rounded-3xl p-5 shadow-[0_18px_42px_rgba(0,0,0,0.48)]">
+      {imageUrl && (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-38"
+        />
+      )}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(115deg, rgba(8,9,13,0.88) 0%, rgba(8,9,13,0.52) 55%, rgba(8,9,13,0.88) 100%)',
+        }}
+      />
+      <div className="dk-xmas-hero-sweep" />
+      <ChristmasPineCorner className="absolute -right-2 -top-1 h-12 w-20 opacity-85" />
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[#D8B46A]">
+            {eyebrow}
+          </p>
+          <h1 className="mt-1 text-2xl font-black tracking-tight text-[#FFF8EE]">
+            {title}
+          </h1>
+          {subtitle && (
+            <p className="mt-0.5 text-xs font-medium text-[#BDEBFF]/82 sm:text-sm">
+              {subtitle}
+            </p>
+          )}
+        </div>
+        {rightSlot && <div className="relative z-10">{rightSlot}</div>}
+      </div>
+    </div>
+  );
+}

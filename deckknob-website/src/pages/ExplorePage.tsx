@@ -1,6 +1,7 @@
 import { ChevronRight, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ChristmasPageHeader } from '../components/ChristmasThemeOverlay';
 import { DECKKNOB_GENRES, type DeckKnobUser } from '../models/types';
 import { firestoreService } from '../services/firestoreService';
 import { useAuthStore } from '../stores/authStore';
@@ -36,20 +37,21 @@ export function ExplorePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-5">
-      <div>
-        <h1 className="text-2xl font-extrabold text-[#F0F0F5]">Search</h1>
-        <p className="text-sm text-[#8E8E9F]">Find DJs, creators, cities, or genres instantly.</p>
-      </div>
+      <ChristmasPageHeader
+        eyebrow="Winter Festival Discovery"
+        title="Search"
+        subtitle="Find DJs, creators, cities, or genres instantly."
+      />
 
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#5A5A6A]" />
+        <Search className="pointer-events-none absolute left-3.5 top-3.5 h-5 w-5 text-[#D8B46A]" />
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search name, @username, city, or genre..."
           autoFocus
-          className="w-full rounded-2xl border border-[#24242D] bg-[#141418] py-3 pl-11 pr-10 text-[#F0F0F5] placeholder-[#5A5A6A] focus:border-[#DFE104] focus:outline-none"
+          className="dk-xmas-card w-full rounded-2xl border border-[#D8B46A]/25 py-3 pl-11 pr-10 text-[#FFF8EE] placeholder-[#6B6E7E] focus:border-[#DFE104] focus:outline-none focus:ring-2 focus:ring-[#DFE104]/20"
         />
         {query && (
           <button

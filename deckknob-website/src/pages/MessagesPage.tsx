@@ -122,12 +122,17 @@ export function MessagesPage() {
     <div className="mx-auto grid h-[calc(100dvh-132px)] max-w-5xl md:h-[calc(100dvh-24px)] md:grid-cols-[300px_1fr] md:gap-4 md:p-4">
       {/* Inbox / Conversation List (shared `chats` collection) */}
       <aside
-        className={`flex min-h-0 flex-col border-b border-[#24242D] bg-[#141418] md:flex md:rounded-2xl md:border ${
+        className={`dk-xmas-card flex min-h-0 flex-col border-b border-[#D8B46A]/20 md:flex md:rounded-2xl md:border ${
           mobileShowChat ? 'hidden md:flex' : 'flex'
         }`}
       >
-        <div className="flex items-center justify-between border-b border-[#24242D] px-4 py-3">
-          <h1 className="text-base font-black tracking-wide text-[#F0F0F5]">MESSAGES</h1>
+        <div className="flex items-center justify-between border-b border-[#D8B46A]/18 bg-gradient-to-r from-[#8B1025]/25 via-transparent to-[#087653]/25 px-4 py-3">
+          <div>
+            <p className="text-[9px] font-black uppercase tracking-[0.18em] text-[#D8B46A]">
+              Winter Direct
+            </p>
+            <h1 className="text-base font-black tracking-wide text-[#FFF8EE]">MESSAGES</h1>
+          </div>
           <button
             type="button"
             onClick={() => setGroupModalOpen(true)}

@@ -353,3 +353,123 @@ body,
     display: none;
   }
 }
+
+/* =====================================================================
+   DECKKNOB × CHRISTMAS WONDERLAND DESIGN SYSTEM TOKENS & MOTION
+   ===================================================================== */
+:root {
+  --dk-xmas-midnight: #08090D;
+  --dk-xmas-red: #8B1025;
+  --dk-xmas-velvet: #C32135;
+  --dk-xmas-emerald: #087653;
+  --dk-xmas-pine: #063F32;
+  --dk-xmas-gold: #D8B46A;
+  --dk-xmas-warm: #FFF8EE;
+  --dk-xmas-ice: #BDEBFF;
+  --dk-xmas-yellow: #DFE104;
+}
+
+@keyframes dkRingRotate {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes dkHeroSweep {
+  0% { transform: translateX(-115%) skewX(-18deg); }
+  100% { transform: translateX(215%) skewX(-18deg); }
+}
+
+@keyframes dkEqBounce {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+@keyframes dkSparkleOut {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  25% { opacity: 1; }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--sp-x, 0px)), calc(-50% + var(--sp-y, -18px))) scale(0.95);
+  }
+}
+
+.dk-xmas-story-ring {
+  position: relative;
+  background: conic-gradient(
+    from 0deg,
+    #C32135,
+    #D8B46A,
+    #087653,
+    #DFE104,
+    #C32135
+  );
+  box-shadow: 0 0 14px rgba(216, 180, 106, 0.25);
+}
+
+.dk-xmas-card {
+  background: linear-gradient(
+    180deg,
+    rgba(20, 20, 26, 0.94) 0%,
+    rgba(12, 13, 18, 0.96) 100%
+  );
+  border-color: rgba(216, 180, 106, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 238, 0.06),
+    0 14px 34px rgba(0, 0, 0, 0.45);
+  transition: border-color 240ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease;
+}
+
+.dk-xmas-card:hover {
+  border-color: rgba(216, 180, 106, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 238, 0.1),
+    0 18px 42px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(216, 180, 106, 0.08);
+}
+
+.dk-xmas-hero-sweep {
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(216, 180, 106, 0.14),
+    rgba(255, 248, 238, 0.12),
+    transparent
+  );
+  animation: dkHeroSweep 5.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.dk-eq-bar {
+  transform-origin: bottom center;
+  animation: dkEqBounce 1.15s ease-in-out infinite;
+}
+
+.dk-sparkle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  pointer-events: none;
+  animation: dkSparkleOut 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dk-xmas-studio-banner {
+  background:
+    radial-gradient(60% 100% at 10% 0%, rgba(139, 16, 37, 0.28) 0%, transparent 65%),
+    radial-gradient(60% 100% at 92% 100%, rgba(8, 118, 83, 0.28) 0%, transparent 65%),
+    linear-gradient(135deg, #0D0E14 0%, #08090D 100%);
+  border: 1px solid rgba(216, 180, 106, 0.26);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dk-xmas-hero-sweep,
+  .dk-eq-bar,
+  .dk-sparkle {
+    animation: none !important;
+  }
+}

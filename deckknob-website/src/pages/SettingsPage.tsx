@@ -1,6 +1,7 @@
 import { CheckCircle2, Download, LogOut, Smartphone, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ChristmasPageHeader } from '../components/ChristmasThemeOverlay';
 import { useToast } from '../contexts/ToastContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { checkBackendHealth } from '../services/djangoApi';
@@ -27,10 +28,14 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-4 py-5">
-      <h1 className="text-2xl font-extrabold text-[#F0F0F5]">Settings</h1>
+      <ChristmasPageHeader
+        eyebrow="Holiday Edition"
+        title="Settings"
+        subtitle="Manage app installation, backend status, and account."
+      />
 
       {/* iOS / PWA Installation */}
-      <section className="space-y-3 rounded-2xl border border-[#24242D] bg-[#141418] p-5">
+      <section className="dk-xmas-card space-y-3 rounded-2xl border p-5">
         <div className="flex items-center gap-2.5">
           <Smartphone className="h-5 w-5 text-[#DFE104]" />
           <h2 className="font-bold text-[#F0F0F5]">Install App (iOS, Android & Desktop)</h2>
@@ -58,7 +63,7 @@ export function SettingsPage() {
       </section>
 
       {/* Shared Backend Status */}
-      <section className="flex items-center justify-between rounded-2xl border border-[#24242D] bg-[#141418] p-5">
+      <section className="dk-xmas-card flex items-center justify-between rounded-2xl border p-5">
         <div>
           <h2 className="font-bold text-[#F0F0F5]">Shared Backend Health</h2>
           <p className="text-xs text-[#8E8E9F]">Same Django API server used by Android</p>
@@ -76,7 +81,7 @@ export function SettingsPage() {
 
       {/* Account */}
       {user && (
-        <section className="rounded-2xl border border-[#24242D] bg-[#141418] p-5">
+        <section className="dk-xmas-card rounded-2xl border p-5">
           <p className="mb-3 text-sm text-[#8E8E9F]">
             Signed in as <strong className="text-[#F0F0F5]">{user.email || user.username}</strong>
           </p>

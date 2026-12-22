@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
+import { ChristmasEqualizer, ChristmasPageHeader } from '../components/ChristmasThemeOverlay';
 import { useToast } from '../contexts/ToastContext';
 import type { MusicStudioJobDto } from '../models/types';
 import { friendlyFetchError } from '../services/djangoApi';
@@ -129,28 +130,31 @@ export function MusicStudioPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold text-[#F0F0F5]">Music Studio</h1>
-          <p className="text-sm font-semibold text-[#DFE104]">
-            Local Key, BPM &amp; Demucs Stems
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-[#00D68F]/30 bg-[#00D68F]/10 px-3 py-1 text-xs font-bold text-[#00D68F]">
-            ₹0 Local
-          </span>
-          <button
-            type="button"
-            onClick={() => void loadJobs()}
-            aria-label="Refresh jobs"
-            className="touch-target inline-flex items-center gap-2 rounded-xl border border-[#24242D] bg-[#141418] px-3.5 py-2 text-xs font-bold text-[#F0F0F5] hover:border-[#DFE104]/50"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-        </div>
-      </div>
+      <ChristmasPageHeader
+        eyebrow="Christmas DJ Control Room"
+        title="Music Studio"
+        subtitle="Local Key, BPM & Demucs Stems"
+        imageUrl="/assets/christmas-studio-bg.jpg"
+        rightSlot={
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center justify-center rounded-xl border border-[#D8B46A]/30 bg-black/45 px-2.5 py-2 sm:flex">
+              <ChristmasEqualizer bars={4} />
+            </div>
+            <span className="rounded-full border border-[#087653]/50 bg-[#087653]/20 px-3 py-1 text-xs font-bold text-[#6EE7B7]">
+              ₹0 Local
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadJobs()}
+              aria-label="Refresh jobs"
+              className="touch-target inline-flex items-center gap-2 rounded-xl border border-[#D8B46A]/30 bg-black/45 px-3.5 py-2 text-xs font-bold text-[#FFF8EE] backdrop-blur-md hover:border-[#DFE104]/60"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        }
+      />
 
       {/* Upload Action */}
       <label

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ChristmasPageHeader } from '../components/ChristmasThemeOverlay';
 import { useToast } from '../contexts/ToastContext';
 import type { NotificationItem } from '../models/types';
 import { firestoreService } from '../services/firestoreService';
@@ -277,38 +278,36 @@ export function NotificationsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-4 py-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-[#F0F0F5]">Activity</h1>
-          <p className="text-xs text-[#8E8E9F]">
-            Likes, story reactions, replies, follows &amp; requests synced live.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {perm === 'default' && (
-            <button
-              type="button"
-              onClick={handleEnableAlerts}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE104]/40 bg-[#DFE104]/10 px-3 py-1.5 text-xs font-bold text-[#DFE104]"
-            >
-              <BellRing className="h-3.5 w-3.5" />
-              Enable Alerts
-            </button>
-          )}
-          {unreadCount > 0 && (
-            <button
-              type="button"
-              disabled={markingAll}
-              onClick={handleMarkAllRead}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#24242D] bg-[#141418] px-3 py-1.5 text-xs font-bold text-[#F0F0F5] hover:border-[#DFE104]/40 disabled:opacity-50"
-            >
-              <CheckCheck className="h-3.5 w-3.5 text-[#DFE104]" />
-              Mark all read
-            </button>
-          )}
-        </div>
-      </div>
+      <ChristmasPageHeader
+        eyebrow="Winter Activity"
+        title="Activity"
+        subtitle="Likes, story reactions, replies, follows & requests synced live."
+        rightSlot={
+          <div className="flex items-center gap-2">
+            {perm === 'default' && (
+              <button
+                type="button"
+                onClick={handleEnableAlerts}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFE104]/40 bg-[#DFE104]/10 px-3 py-1.5 text-xs font-bold text-[#DFE104]"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                Enable Alerts
+              </button>
+            )}
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                disabled={markingAll}
+                onClick={handleMarkAllRead}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8B46A]/30 bg-black/45 px-3 py-1.5 text-xs font-bold text-[#FFF8EE] hover:border-[#DFE104]/50 disabled:opacity-50"
+              >
+                <CheckCheck className="h-3.5 w-3.5 text-[#DFE104]" />
+                Mark all read
+              </button>
+            )}
+          </div>
+        }
+      />
 
       {/* Filter Pills */}
       <div className="flex gap-2 overflow-x-auto pb-1">
