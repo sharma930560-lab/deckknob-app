@@ -50,6 +50,16 @@ export function AppShell() {
   const [postOpen, setPostOpen] = useState(false);
   const [klypOpen, setKlypOpen] = useState(false);
 
+  const location = useLocation();
+  const activeMobileSlot = (() => {
+    const p = location.pathname;
+    if (p === '/') return 0;
+    if (p.startsWith('/klyps')) return 1;
+    if (p.startsWith('/events')) return 3;
+    if (p.startsWith('/profile')) return 4;
+    return -1;
+  })();
+
   return (
     <div className="flex min-h-[100dvh] bg-[#0A0A0C] text-[#F0F0F5]">
       {/* Desktop / Tablet Sidebar */}
@@ -163,31 +173,42 @@ export function AppShell() {
           </div>
         )}
 
-        <main className="scroll-touch mx-auto w-full max-w-5xl flex-1 px-safe pb-[calc(76px+var(--safe-bottom))] md:pb-8">
-          <div key={useLocation().pathname} className="dk-page-enter">
+        <main className="scroll-touch mx-auto w-full max-w-5xl flex-1 px-safe pb-[calc(96px+var(--safe-bottom))] md:pb-8">
+          <div key={location.pathname} className="dk-page-enter">
             <Outlet />
           </div>
         </main>
       </div>
 
-      {/* Mobile iOS Safe-Area Bottom Navigation (with center + button) */}
+      {/* Mobile Floating Liquid Glass Bottom Navigation with sliding indicator & 3D center + */}
       <nav
         aria-label="Bottom navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[#24242D] bg-[#0A0A0C]/95 backdrop-blur-xl pb-safe md:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(10px+var(--safe-bottom))] md:hidden"
       >
-        <div className="mx-auto flex h-16 max-w-lg items-center justify-around px-1">
+        <div className="dk-glass-bar pointer-events-auto relative mx-auto grid h-16 max-w-md grid-cols-5 items-center rounded-[32px] p-1.5">
+          {activeMobileSlot >= 0 && (
+            <span
+              aria-hidden="true"
+              className="dk-glass-pill pointer-events-none absolute inset-y-1.5 left-1.5 rounded-[24px]"
+              style={{
+                width: 'calc((100% - 12px) / 5)',
+                transform: `translateX(${activeMobileSlot * 100}%)`,
+              }}
+            />
+          )}
+
           {MOBILE_NAV.slice(0, 2).map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `touch-target flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-semibold transition-colors ${
-                  isActive ? 'text-[#DFE104]' : 'text-[#8E8E9F]'
+                `touch-target relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10.5px] font-semibold transition-all duration-200 active:scale-90 ${
+                  isActive ? 'text-[#DFE104]' : 'text-[#A0A4B2]'
                 }`
               }
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-5 w-5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]" />
               <span>{label}</span>
             </NavLink>
           ))}
@@ -196,10 +217,10 @@ export function AppShell() {
             type="button"
             onClick={() => setCreateMenuOpen(true)}
             aria-label="Create Post or Klyp"
-            className="touch-target flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-semibold text-[#0A0A0C]"
+            className="touch-target relative z-10 flex items-center justify-center"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#DFE104] shadow-lg shadow-[#DFE104]/20">
-              <Plus className="h-6 w-6 stroke-[2.5]" />
+            <span className="dk-btn-3d flex h-12 w-12 items-center justify-center rounded-[18px] text-[#0A0A0C]">
+              <Plus className="h-6 w-6 stroke-[2.6]" />
             </span>
           </button>
 
@@ -209,12 +230,12 @@ export function AppShell() {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `touch-target flex flex-col items-center justify-center gap-0.5 rounded-xl px-2 text-[11px] font-semibold transition-colors ${
-                  isActive ? 'text-[#DFE104]' : 'text-[#8E8E9F]'
+                `touch-target relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-[22px] text-[10.5px] font-semibold transition-all duration-200 active:scale-90 ${
+                  isActive ? 'text-[#DFE104]' : 'text-[#A0A4B2]'
                 }`
               }
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-5 w-5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]" />
               <span>{label}</span>
             </NavLink>
           ))}

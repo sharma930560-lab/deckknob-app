@@ -110,7 +110,16 @@ fun EventsScreen(
 
                 shape = CircleShape,
 
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 96.dp)
+                    .border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.White.copy(alpha = 0.65f), Color.Transparent)
+                        ),
+                        shape = CircleShape
+                    )
 
             ) {
 

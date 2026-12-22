@@ -2,6 +2,7 @@ package com.deckknob.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -12,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +21,10 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -50,8 +54,8 @@ import com.deckknob.app.ui.navigation.Screen
 import com.deckknob.app.ui.theme.DeckKnobYellow
 
 /**
- * Floating glassmorphic bottom navigation bar for DECKKNOB's primary destinations
- * (Feed, Klyps, [+] Create, Events, Profile).
+ * Floating Apple-style Liquid Glass bottom navigation bar with a physically
+ * sliding active glass pill indicator and 3D beveled center Create button.
  */
 @Composable
 fun GlassBottomNavigationBar(
@@ -61,181 +65,254 @@ fun GlassBottomNavigationBar(
     modifier: Modifier = Modifier,
     onCreateClick: (() -> Unit)? = null
 ) {
-    val barShape = RoundedCornerShape(28.dp)
+    val barShape = RoundedCornerShape(32.dp)
+    val pillShape = RoundedCornerShape(24.dp)
     val haptic = LocalHapticFeedback.current
     val splitIndex = items.size / 2
+    val hasCreate = onCreateClick != null
+    val totalSlots = if (hasCreate) items.size + 1 else items.size
+
+    val activeItemIndex = items.indexOfFirst { isItemSelected(it) }
+    val activeSlotIndex = when {
+        activeItemIndex < 0 -> -1
+        hasCreate && activeItemIndex >= splitIndex -> activeItemIndex + 1
+        else -> activeItemIndex
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = 16.dp,
+                    elevation = 24.dp,
                     shape = barShape,
-                    ambientColor = Color.Black.copy(alpha = 0.7f),
-                    spotColor = Color.Black.copy(alpha = 0.7f)
+                    ambientColor = Color.Black.copy(alpha = 0.85f),
+                    spotColor = Color.Black.copy(alpha = 0.85f)
                 )
                 .clip(barShape)
-                .background(Color(0xFF121216).copy(alpha = 0.90f))
+                .background(Color(0xFF101015).copy(alpha = 0.82f))
                 .background(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.08f),
-                            Color.Transparent
+                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.03f),
+                            Color.Black.copy(alpha = 0.18f)
                         )
                     )
                 )
                 .border(
                     width = 1.dp,
-                    color = Color.White.copy(alpha = 0.14f),
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.30f),
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.16f)
+                        )
+                    ),
                     shape = barShape
                 )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 6.dp, vertical = 6.dp)
         ) {
-            items.forEachIndexed { index, screen ->
-                if (onCreateClick != null && index == splitIndex) {
-                    val createInteractionSource = remember { MutableInteractionSource() }
-                    val createPressed by createInteractionSource.collectIsPressedAsState()
-                    val createScale by animateFloatAsState(
-                        targetValue = if (createPressed) 0.88f else 1.0f,
+            val slotWidth = if (totalSlots > 0) maxWidth / totalSlots else 0.dp
+            val indicatorOffsetX by animateDpAsState(
+                targetValue = if (activeSlotIndex >= 0) slotWidth * activeSlotIndex else 0.dp,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "SlidingGlassPillOffset"
+            )
+
+            // Physically sliding Liquid Glass active pill indicator
+            if (activeSlotIndex >= 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = indicatorOffsetX)
+                        .width(slotWidth)
+                        .height(54.dp)
+                        .padding(horizontal = 2.dp)
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = pillShape,
+                            ambientColor = DeckKnobYellow.copy(alpha = 0.25f),
+                            spotColor = DeckKnobYellow.copy(alpha = 0.25f)
+                        )
+                        .clip(pillShape)
+                        .background(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.18f),
+                                    DeckKnobYellow.copy(alpha = 0.18f),
+                                    DeckKnobYellow.copy(alpha = 0.08f)
+                                )
+                            )
+                        )
+                        .border(
+                            width = 0.9.dp,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.42f),
+                                    DeckKnobYellow.copy(alpha = 0.35f)
+                                )
+                            ),
+                            shape = pillShape
+                        )
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items.forEachIndexed { index, screen ->
+                    if (hasCreate && index == splitIndex) {
+                        val createInteractionSource = remember { MutableInteractionSource() }
+                        val createPressed by createInteractionSource.collectIsPressedAsState()
+                        val createScale by animateFloatAsState(
+                            targetValue = if (createPressed) 0.88f else 1.0f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessMedium
+                            ),
+                            label = "NavCreateScale"
+                        )
+                        val createShape = RoundedCornerShape(18.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .scale(createScale)
+                                    .shadow(
+                                        elevation = if (createPressed) 4.dp else 14.dp,
+                                        shape = createShape,
+                                        ambientColor = DeckKnobYellow.copy(alpha = 0.55f),
+                                        spotColor = DeckKnobYellow.copy(alpha = 0.55f)
+                                    )
+                                    .clip(createShape)
+                                    .background(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color(0xFFF6F86A),
+                                                DeckKnobYellow,
+                                                Color(0xFFBDC000)
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.White.copy(alpha = 0.78f),
+                                                Color.Transparent
+                                            )
+                                        ),
+                                        shape = createShape
+                                    )
+                                    .semantics { contentDescription = "Create" }
+                                    .clickable(
+                                        interactionSource = createInteractionSource,
+                                        indication = null,
+                                        role = Role.Button
+                                    ) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onCreateClick?.invoke()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = "Create Post or Klyp",
+                                    tint = Color(0xFF0A0A0C),
+                                    modifier = Modifier.size(27.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    val selected = isItemSelected(screen)
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val isPressed by interactionSource.collectIsPressedAsState()
+
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (isPressed) 0.88f else 1.0f,
                         animationSpec = spring(
                             dampingRatio = Spring.DampingRatioMediumBouncy,
                             stiffness = Spring.StiffnessMedium
                         ),
-                        label = "NavCreateScale"
+                        label = "NavPressScale"
                     )
-                    val createShape = RoundedCornerShape(16.dp)
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.14f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "NavIconScale"
+                    )
+                    val contentTint by animateColorAsState(
+                        targetValue = if (selected) DeckKnobYellow else Color(0xFFB0B3BE),
+                        animationSpec = tween(durationMillis = 220),
+                        label = "NavContentTint"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (selected) Color.White else Color(0xFF9CA3AF),
+                        animationSpec = tween(durationMillis = 220),
+                        label = "NavLabelColor"
+                    )
+
                     Box(
                         modifier = Modifier
-                            .padding(horizontal = 6.dp)
-                            .size(46.dp)
-                            .scale(createScale)
-                            .shadow(
-                                elevation = 8.dp,
-                                shape = createShape,
-                                ambientColor = DeckKnobYellow.copy(alpha = 0.4f),
-                                spotColor = DeckKnobYellow.copy(alpha = 0.4f)
-                            )
-                            .clip(createShape)
-                            .background(DeckKnobYellow)
-                            .semantics { contentDescription = "Create" }
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 54.dp)
+                            .scale(pressScale)
+                            .clip(pillShape)
+                            .semantics { this.selected = selected }
                             .clickable(
-                                interactionSource = createInteractionSource,
+                                interactionSource = interactionSource,
                                 indication = null,
-                                role = Role.Button
+                                role = Role.Tab
                             ) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onCreateClick()
-                            },
+                                onItemClick(screen)
+                            }
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Create Post or Klyp",
-                            tint = Color.Black,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-
-                val selected = isItemSelected(screen)
-                val interactionSource = remember { MutableInteractionSource() }
-                val isPressed by interactionSource.collectIsPressedAsState()
-
-                val pressScale by animateFloatAsState(
-                    targetValue = if (isPressed) 0.88f else 1.0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "NavPressScale"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.14f else 1.0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "NavIconScale"
-                )
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) DeckKnobYellow.copy(alpha = 0.16f) else Color.Transparent,
-                    animationSpec = tween(durationMillis = 240),
-                    label = "NavPillColor"
-                )
-                val contentTint by animateColorAsState(
-                    targetValue = if (selected) DeckKnobYellow else Color(0xFF9CA3AF),
-                    animationSpec = tween(durationMillis = 240),
-                    label = "NavContentTint"
-                )
-                val labelColor by animateColorAsState(
-                    targetValue = if (selected) Color.White else Color(0xFF9CA3AF),
-                    animationSpec = tween(durationMillis = 240),
-                    label = "NavLabelColor"
-                )
-
-                val itemShape = RoundedCornerShape(20.dp)
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 52.dp)
-                        .scale(pressScale)
-                        .clip(itemShape)
-                        .background(pillColor)
-                        .then(
-                            if (selected) {
-                                Modifier.border(
-                                    width = 0.75.dp,
-                                    color = DeckKnobYellow.copy(alpha = 0.35f),
-                                    shape = itemShape
-                                )
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .semantics { this.selected = selected }
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Tab
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onItemClick(screen)
+                            Icon(
+                                imageVector = screen.icon,
+                                contentDescription = screen.title,
+                                tint = contentTint,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .scale(iconScale)
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = screen.title,
+                                color = labelColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = screen.icon,
-                            contentDescription = screen.title,
-                            tint = contentTint,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .scale(iconScale)
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = screen.title,
-                            color = labelColor,
-                            fontSize = 11.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                 }
             }

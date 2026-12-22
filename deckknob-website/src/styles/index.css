@@ -159,6 +159,56 @@ section {
   animation: dkShimmer 1.4s ease-in-out infinite;
 }
 
+/* Liquid Glass Navigation & 3D Beveled Controls */
+.dk-glass-bar {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.13) 0%,
+    rgba(20, 20, 26, 0.78) 45%,
+    rgba(10, 10, 14, 0.88) 100%
+  );
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.dk-glass-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(223, 225, 4, 0.18) 55%,
+    rgba(223, 225, 4, 0.09) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  box-shadow:
+    0 6px 18px rgba(223, 225, 4, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.40);
+  transition: transform 420ms cubic-bezier(0.34, 1.36, 0.64, 1);
+  will-change: transform;
+}
+
+.dk-btn-3d {
+  background: linear-gradient(180deg, #f7f96d 0%, #dfe104 55%, #b8bb00 100%);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    0 10px 24px rgba(223, 225, 4, 0.36),
+    0 4px 0 #8a8c00,
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.80);
+  transition: transform 160ms cubic-bezier(0.34, 1.36, 0.64, 1), box-shadow 160ms ease;
+}
+
+.dk-btn-3d:active {
+  transform: translateY(2px) scale(0.94);
+  box-shadow:
+    0 4px 12px rgba(223, 225, 4, 0.28),
+    0 1px 0 #8a8c00,
+    inset 0 1px 0 rgba(255, 255, 255, 0.60);
+}
+
 @media (prefers-reduced-motion: reduce) {
   button,
   a,
