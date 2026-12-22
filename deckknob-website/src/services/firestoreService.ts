@@ -14,6 +14,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   arrayUnion,
   arrayRemove,
 } from 'firebase/firestore';
@@ -220,7 +221,8 @@ export const firestoreService = {
       return () => undefined;
     }
 
-    const activeById = new Map<string, StoryItem>();
+    const publicById = new Map<string, StoryItem>();
+    const ownById = new Map<string, StoryItem>();
     const mapStory = (d: { id: string; data: () => Record<string, unknown> }): StoryItem => {
       const x = d.data();
       const viewers: string[] = Array.isArray(x.viewers) ? (x.viewers as string[]) : [];
@@ -244,7 +246,12 @@ export const firestoreService = {
 
     const emit = () => {
       const now = Date.now();
-      const items = Array.from(activeById.values())
+      const merged = new Map<string, StoryItem>();
+      // Merge public projection first, then let authoritative own stories overlay
+      for (const [id, item] of publicById.entries()) merged.set(id, item);
+      for (const [id, item] of ownById.entries()) merged.set(id, item);
+
+      const items = Array.from(merged.values())
         .filter((s) => !s.isArchived && s.mediaUrl && (s.expiresAtMs === 0 || s.expiresAtMs > now))
         .sort((a, b) => {
           if (currentUid) {
@@ -258,33 +265,33 @@ export const firestoreService = {
       onData(items);
     };
 
-    const nowDate = new Date();
     const unsubs: Array<() => void> = [];
 
-    // 1. Active public/non-expired stories (matches firestore.rules: expiresAt > request.time)
-    const publicQuery = query(
-      collection(db, 'stories'),
-      where('expiresAt', '>', nowDate),
-      orderBy('expiresAt', 'desc'),
-      limit(50)
+    // 1. Narrowly scoped publicStories projection (replace map on every snapshot so removals propagate live)
+    const publicProjQuery = query(
+      collection(db, 'publicStories'),
+      where('audience', '==', 'everyone'),
+      where('isArchived', '==', false),
+      limit(80)
     );
     unsubs.push(
       onSnapshot(
-        publicQuery,
+        publicProjQuery,
         (snap) => {
+          publicById.clear();
           for (const d of snap.docs) {
-            activeById.set(d.id, mapStory(d));
+            publicById.set(d.id, mapStory(d));
           }
           emit();
         },
-        () => {
-          // If a private/followers-only story blocked the broad query, keep any own stories visible.
+        (err) => {
+          console.warn('[DECKKNOB][publicStories]', err.code, err.message);
           emit();
         }
       )
     );
 
-    // 2. Always subscribe to current user's own stories (always allowed by firestore.rules)
+    // 2. Always subscribe to current user's own stories (isolated map so public snapshot clears never drop own stories)
     if (currentUid) {
       const ownQuery = query(
         collection(db, 'stories'),
@@ -295,12 +302,16 @@ export const firestoreService = {
         onSnapshot(
           ownQuery,
           (snap) => {
+            ownById.clear();
             for (const d of snap.docs) {
-              activeById.set(d.id, mapStory(d));
+              ownById.set(d.id, mapStory(d));
             }
             emit();
           },
-          () => emit()
+          (err) => {
+            console.warn('[DECKKNOB][stories:own]', err.code, err.message);
+            emit();
+          }
         )
       );
     }
@@ -443,8 +454,9 @@ export const firestoreService = {
   }): Promise<string> {
     if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured. Add VITE_FIREBASE_* keys to .env.');
     const ref = doc(collection(db, 'stories'));
+    const audience = params.privacy ?? 'everyone';
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    await setDoc(ref, {
+    const storyDocData = {
       id: ref.id,
       authorId: params.user.uid,
       authorUsername: params.user.username,
@@ -454,21 +466,48 @@ export const firestoreService = {
       media_type: params.mediaType,
       mediaType: params.mediaType,
       caption: params.caption ?? '',
-      audience: params.privacy ?? 'everyone',
-      privacy: params.privacy ?? 'everyone',
+      audience,
+      privacy: audience,
       mentions: params.mentions ?? [],
       viewers: [],
       isArchived: false,
       isDraft: false,
       createdAt: serverTimestamp(),
       expiresAt,
-    });
+    };
+    // Atomic writeBatch ensures both stories/{id} and eligible publicStories/{id} succeed or fail together.
+    // Compatible with the deployed getAfter() cross-check rule on publicStories/{storyId}.
+    const batch = writeBatch(db);
+    batch.set(ref, storyDocData);
+    if (audience === 'everyone' && !params.user.isPrivate) {
+      batch.set(doc(db, 'publicStories', ref.id), {
+        id: ref.id,
+        authorId: params.user.uid,
+        authorUsername: params.user.username,
+        authorAvatar: params.user.avatar,
+        mediaUrl: params.mediaUrl,
+        mediaType: params.mediaType,
+        caption: params.caption ?? '',
+        audience: 'everyone',
+        isArchived: false,
+        createdAt: serverTimestamp(),
+        expiresAt,
+      });
+    }
+    await batch.commit();
     return ref.id;
   },
 
   async deleteStory(storyId: string): Promise<void> {
     if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured.');
-    await deleteDoc(doc(db, 'stories', storyId));
+    const storyRef = doc(db, 'stories', storyId);
+    const projRef = doc(db, 'publicStories', storyId);
+
+    // Atomically delete source story and public projection; never silently swallow projection delete errors.
+    const batch = writeBatch(db);
+    batch.delete(storyRef);
+    batch.delete(projRef);
+    await batch.commit();
   },
 
   async toggleStoryLike(
