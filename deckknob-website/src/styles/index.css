@@ -1,52 +1,52 @@
 @import "tailwindcss";
 
-:root {
-  --dk-yellow: #DFE104;
-  --dk-black: #0A0A0C;
-  --dk-card: #141418;
-  --dk-border: #24242D;
-  --dk-surface: #1E1E26;
-  --dk-cyan: #00F0FF;
-  --dk-pink: #FF0055;
-  --dk-text: #F0F0F5;
-  --dk-text-muted: #8E8E9F;
-  --dk-text-dim: #5A5A6A;
-  --dk-error: #FF453A;
-  --dk-success: #32D74B;
+@theme {
+  --color-dk-bg: #0A0A0C;
+  --color-dk-surface: #141418;
+  --color-dk-border: #24242D;
+  --color-dk-yellow: #DFE104;
+  --color-dk-cyan: #00F0FF;
+  --color-dk-text: #F0F0F5;
+  --color-dk-muted: #8E8E9F;
+  --color-dk-danger: #FF3B5C;
+  --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
 
+:root {
+  color-scheme: dark;
   --safe-top: env(safe-area-inset-top, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
-  --dk-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 html,
 body,
 #root {
-  min-height: 100%;
   min-height: 100dvh;
-  background-color: var(--dk-black);
-  color: var(--dk-text);
+  background-color: #0A0A0C;
+  color: #F0F0F5;
+  font-family: var(--font-sans);
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  -webkit-text-size-adjust: 100%;
 }
 
-/* iOS Safari: prevent auto-zoom on focused form controls (<16px) */
-input,
-textarea,
-select {
-  font-size: 16px;
-}
-
-/* Smooth momentum touch scrolling on iOS */
+/* Smooth scrolling on iOS */
 .scroll-touch {
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior-y: contain;
 }
 
-/* Safe-area helpers for Notch / Dynamic Island / Home Indicator */
+/* Hide scrollbars cleanly for horizontal story rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Safe area helpers */
 .pt-safe {
   padding-top: var(--safe-top);
 }
@@ -58,39 +58,15 @@ select {
   padding-right: var(--safe-right);
 }
 
-/* Accessible touch target minimum (Apple HIG 44x44pt) */
+/* Minimum 44px touch targets */
 .touch-target {
-  min-width: 44px;
   min-height: 44px;
+  min-width: 44px;
 }
 
-/* Hide scrollbars on horizontal story/genre strips */
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-/* Global tactile button & interactive transitions */
-button,
-a {
-  transition:
-    transform 160ms var(--dk-ease),
-    opacity 160ms var(--dk-ease),
-    background-color 180ms var(--dk-ease),
-    border-color 180ms var(--dk-ease),
-    color 180ms var(--dk-ease),
-    box-shadow 200ms var(--dk-ease);
-}
-
-button:active:not(:disabled),
-a:active {
-  transform: scale(0.96);
-}
-
-/* Pro Route & Section Transitions */
+/* =====================================================================
+   DECKKNOB PRO MOTION & TRANSITIONS
+   ===================================================================== */
 @keyframes dkPageEnter {
   0% {
     opacity: 0;
@@ -102,14 +78,10 @@ a:active {
   }
 }
 
-.dk-page-enter {
-  animation: dkPageEnter 320ms var(--dk-ease) both;
-}
-
-@keyframes dkCardRise {
+@keyframes dkCardReveal {
   0% {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(16px);
   }
   100% {
     opacity: 1;
@@ -117,109 +89,267 @@ a:active {
   }
 }
 
-article,
-section {
-  animation: dkCardRise 360ms var(--dk-ease) both;
-}
-
-@keyframes dkModalPop {
+@keyframes dkPopIn {
   0% {
     opacity: 0;
-    transform: translateY(16px) scale(0.96);
+    transform: scale(0.92) translateY(8px);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
-[role="dialog"] > div,
-[role="dialog"] > form {
-  animation: dkModalPop 260ms var(--dk-ease) both;
+@keyframes dkRingSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
 }
 
-@keyframes flamePop {
-  0% { transform: scale(1); }
-  45% { transform: scale(1.32); }
-  100% { transform: scale(1); }
+@keyframes dkFloatGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(223, 225, 4, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 22px 2px rgba(223, 225, 4, 0.42);
+  }
 }
 
-.animate-flame-pop {
-  animation: flamePop 280ms var(--dk-ease);
+@keyframes dkFadeOverlay {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
 
-@keyframes dkShimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+.dk-page-enter {
+  animation: dkPageEnter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.skeleton {
-  background: linear-gradient(90deg, #141418 25%, #1E1E26 50%, #141418 75%);
-  background-size: 200% 100%;
-  animation: dkShimmer 1.4s ease-in-out infinite;
+.dk-card-reveal {
+  animation: dkCardReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 220ms ease,
+              box-shadow 220ms ease;
 }
 
-/* Liquid Glass Navigation & 3D Beveled Controls */
+.dk-card-reveal:hover {
+  border-color: rgba(223, 225, 4, 0.28);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.dk-modal-overlay {
+  animation: dkFadeOverlay 220ms ease-out both;
+  backdrop-filter: blur(8px);
+}
+
+.dk-modal-pop {
+  animation: dkPopIn 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dk-press {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              filter 140ms ease,
+              background-color 180ms ease;
+}
+.dk-press:active {
+  transform: scale(0.95);
+}
+
+.dk-glow-pulse {
+  animation: dkFloatGlow 2.8s ease-in-out infinite;
+}
+
+.dk-nav-indicator {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 200ms ease,
+              color 200ms ease;
+}
+
+/* =====================================================================
+   LIQUID GLASSMORPHISM & 3D TACTILE BUTTONS (iOS-inspired)
+   ===================================================================== */
 .dk-glass-bar {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.13) 0%,
-    rgba(20, 20, 26, 0.78) 45%,
-    rgba(10, 10, 14, 0.88) 100%
+    rgba(28, 28, 34, 0.78) 0%,
+    rgba(14, 14, 18, 0.88) 100%
   );
   backdrop-filter: blur(28px) saturate(180%);
   -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+    0 18px 40px rgba(0, 0, 0, 0.65),
+    0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .dk-glass-pill {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.20) 0%,
-    rgba(223, 225, 4, 0.18) 55%,
-    rgba(223, 225, 4, 0.09) 100%
+    rgba(223, 225, 4, 0.24) 0%,
+    rgba(223, 225, 4, 0.10) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.30);
+  border: 1px solid rgba(223, 225, 4, 0.36);
   box-shadow:
-    0 6px 18px rgba(223, 225, 4, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.40);
-  transition: transform 420ms cubic-bezier(0.34, 1.36, 0.64, 1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    0 6px 18px rgba(223, 225, 4, 0.18);
+  transition: transform 380ms cubic-bezier(0.34, 1.38, 0.64, 1);
   will-change: transform;
 }
 
 .dk-btn-3d {
-  background: linear-gradient(180deg, #f7f96d 0%, #dfe104 55%, #b8bb00 100%);
-  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: linear-gradient(180deg, #F6F83B 0%, #DFE104 52%, #B5B700 100%);
   box-shadow:
-    0 10px 24px rgba(223, 225, 4, 0.36),
-    0 4px 0 #8a8c00,
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.80);
-  transition: transform 160ms cubic-bezier(0.34, 1.36, 0.64, 1), box-shadow 160ms ease;
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.22),
+    0 6px 0 #7E8000,
+    0 12px 24px rgba(223, 225, 4, 0.28);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              filter 140ms ease;
+}
+.dk-btn-3d:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.7),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.22),
+    0 7px 0 #7E8000,
+    0 16px 28px rgba(223, 225, 4, 0.34);
+}
+.dk-btn-3d:active {
+  transform: translateY(4px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25),
+    0 2px 0 #7E8000,
+    0 4px 10px rgba(223, 225, 4, 0.22);
 }
 
-.dk-btn-3d:active {
-  transform: translateY(2px) scale(0.94);
+.dk-btn-3d-dark {
+  background: linear-gradient(180deg, #272730 0%, #191920 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    0 4px 12px rgba(223, 225, 4, 0.28),
-    0 1px 0 #8a8c00,
-    inset 0 1px 0 rgba(255, 255, 255, 0.60);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 0 #0B0B0E,
+    0 10px 20px rgba(0, 0, 0, 0.45);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.dk-btn-3d-dark:active {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 0 #0B0B0E;
+}
+
+.dk-glass-card {
+  background: linear-gradient(180deg, rgba(24, 24, 30, 0.88) 0%, rgba(16, 16, 20, 0.94) 100%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 30px rgba(0, 0, 0, 0.42);
+}
+
+/* =====================================================================
+   DECKKNOB LUXURY WINTER / CHRISTMAS ATMOSPHERE
+   Strictly background-only (z-0) so posts & media are never obscured.
+   ===================================================================== */
+@keyframes dkSnowFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotateZ(0deg);
+  }
+  25% {
+    transform: translate3d(var(--dk-sway, 24px), 24vh, 18px) rotateZ(90deg);
+  }
+  50% {
+    transform: translate3d(calc(var(--dk-sway, 24px) * -0.55), 54vh, 32px) rotateZ(180deg);
+  }
+  75% {
+    transform: translate3d(calc(var(--dk-sway, 24px) * 0.7), 82vh, 16px) rotateZ(270deg);
+  }
+  100% {
+    transform: translate3d(0, 114vh, 0) rotateZ(360deg);
+  }
+}
+
+@keyframes dkBulbShimmer {
+  0%, 100% {
+    opacity: 0.68;
+    transform: scale(0.92);
+    filter: brightness(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+    filter: brightness(1.28);
+  }
+}
+
+@keyframes dkSantaHatSway {
+  0%, 100% {
+    transform: rotate(-16deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-10deg) translateY(-1px);
+  }
+}
+
+.dk-xmas-layer {
+  perspective: 900px;
+}
+
+.dk-xmas-aurora {
+  background:
+    radial-gradient(48% 42% at 14% 10%, rgba(185, 28, 72, 0.16) 0%, transparent 72%),
+    radial-gradient(42% 38% at 50% 0%, rgba(223, 225, 4, 0.08) 0%, transparent 72%),
+    radial-gradient(48% 44% at 88% 12%, rgba(12, 128, 90, 0.17) 0%, transparent 72%),
+    radial-gradient(50% 35% at 82% 92%, rgba(185, 28, 72, 0.08) 0%, transparent 72%),
+    radial-gradient(44% 35% at 18% 90%, rgba(12, 128, 90, 0.1) 0%, transparent 72%);
+}
+
+.dk-xmas-vignette {
+  background: radial-gradient(
+    ellipse 75% 70% at 50% 48%,
+    transparent 42%,
+    rgba(3, 6, 12, 0.42) 100%
+  );
+}
+
+.dk-snowflake {
+  animation-name: dkSnowFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.dk-xmas-bulb {
+  animation: dkBulbShimmer 3.2s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+.dk-santa-hat {
+  transform-origin: 45% 80%;
+  animation: dkSantaHatSway 4.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button,
-  a,
   .dk-page-enter,
-  article,
-  section,
-  [role="dialog"] > div,
-  [role="dialog"] > form,
-  .animate-flame-pop,
-  .skeleton {
+  .dk-card-reveal,
+  .dk-modal-overlay,
+  .dk-modal-pop,
+  .dk-glow-pulse,
+  .dk-snowflake,
+  .dk-xmas-bulb,
+  .dk-santa-hat {
     animation: none !important;
     transition: none !important;
+  }
+  .dk-snowflake {
+    display: none;
   }
 }

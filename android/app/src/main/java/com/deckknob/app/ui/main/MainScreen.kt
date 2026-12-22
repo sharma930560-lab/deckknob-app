@@ -59,6 +59,7 @@ import com.deckknob.app.ui.chat.CreateGroupScreen
 import com.deckknob.app.ui.chat.GroupChatScreen
 import com.deckknob.app.ui.chat.GroupDetailsScreen
 import com.deckknob.app.ui.chat.InboxScreen
+import com.deckknob.app.ui.components.ChristmasOverlay
 import com.deckknob.app.ui.components.GlassBottomNavigationBar
 import com.deckknob.app.ui.components.WhatsNewAnnouncementDialog
 import com.deckknob.app.ui.events.EventDetailsScreen
@@ -176,6 +177,9 @@ fun MainScreen(
     var feedReselectCount by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Strictly BACKGROUND-ONLY festive winter aurora & snowfall (never obscures posts/media)
+        ChristmasOverlay(enabled = true)
+
         NavHost(
             navController = navController,
             startDestination = Screen.Feed.route,

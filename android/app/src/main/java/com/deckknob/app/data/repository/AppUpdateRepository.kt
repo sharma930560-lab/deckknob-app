@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.deckknob.app.BuildConfig
 import com.deckknob.app.data.model.update.AppUpdateInfo
 import com.deckknob.app.data.model.update.UpdateSource
+import com.deckknob.app.util.ApkSecurityVerifier
 import com.deckknob.app.util.DeckKnobLogger
 import com.google.gson.JsonParser
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -45,12 +46,18 @@ class AppUpdateRepository @Inject constructor(
         prefs[LAST_CHECKED_KEY] ?: 0L
     }
 
+    private val installedVersionCode: Int
+        get() = ApkSecurityVerifier.getInstalledVersionCode(context)
+
+    private val installedVersionName: String
+        get() = ApkSecurityVerifier.getInstalledVersionName(context)
+
     val hasSeenCurrentWhatsNew: Flow<Boolean> = context.updateDataStore.data.map { prefs ->
         val lastSeen = prefs[LAST_SEEN_VERSION_KEY] ?: 0
-        lastSeen >= BuildConfig.VERSION_CODE
+        lastSeen >= installedVersionCode
     }
 
-    suspend fun markWhatsNewSeen(versionCode: Int = BuildConfig.VERSION_CODE) {
+    suspend fun markWhatsNewSeen(versionCode: Int = installedVersionCode) {
         context.updateDataStore.edit { prefs ->
             prefs[LAST_SEEN_VERSION_KEY] = versionCode
         }
@@ -66,7 +73,7 @@ class AppUpdateRepository @Inject constructor(
 
             val request = Request.Builder()
                 .url(GITHUB_LATEST_RELEASE_URL)
-                .header("User-Agent", "DECKKNOB-Android/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "DECKKNOB-Android/$installedVersionName")
                 .header("Accept", "application/vnd.github.v3+json")
                 .build()
 
@@ -89,7 +96,7 @@ class AppUpdateRepository @Inject constructor(
                 return@withContext Result.success(fallback)
             }
 
-            val tagName = json.get("tag_name")?.asString ?: "v${BuildConfig.VERSION_NAME}"
+            val tagName = json.get("tag_name")?.asString ?: "v$installedVersionName"
             val releaseTitle = json.get("name")?.asString ?: "DECKKNOB $tagName"
             val body = json.get("body")?.asString ?: ""
 
@@ -117,31 +124,33 @@ class AppUpdateRepository @Inject constructor(
 
             val changelog = parseReleaseNotes(body)
             
-            // Determine version status strictly comparing versionCode
+            // Determine version status strictly comparing runtime PackageInfo versionCode
+            val currentVersionCode = installedVersionCode
+            val currentVersionName = installedVersionName
             val versionStatus = when {
-                parsedVersionCode > BuildConfig.VERSION_CODE -> com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
-                parsedVersionCode == BuildConfig.VERSION_CODE -> com.deckknob.app.data.model.update.VersionStatus.UP_TO_DATE
+                parsedVersionCode > currentVersionCode -> com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
+                parsedVersionCode == currentVersionCode -> com.deckknob.app.data.model.update.VersionStatus.UP_TO_DATE
                 else -> com.deckknob.app.data.model.update.VersionStatus.AHEAD_OF_RELEASE
             }
             // Strict anti-downgrade: an update is ONLY available if published versionCode is strictly greater
             val isAvailable = versionStatus == com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
-            val isMandatory = remoteConfig.isMandatoryUpdateRequired(BuildConfig.VERSION_CODE)
+            val isMandatory = remoteConfig.isMandatoryUpdateRequired(currentVersionCode)
             val resolvedApkUrl = if (apkUrl.isNotBlank()) apkUrl else if (remoteConfig.hasValidHttpsUpdateUrl()) remoteConfig.updateUrl.trim() else ""
 
             val statusMsg = when (versionStatus) {
                 com.deckknob.app.data.model.update.VersionStatus.AHEAD_OF_RELEASE ->
-                    "Installed version (v${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}) is ahead of latest published release (v$parsedVersionName, build $parsedVersionCode)."
+                    "Installed version (v$currentVersionName, build $currentVersionCode) is ahead of latest published release (v$parsedVersionName, build $parsedVersionCode)."
                 com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE ->
                     "A new release (v$parsedVersionName, build $parsedVersionCode) is available for download."
                 com.deckknob.app.data.model.update.VersionStatus.UP_TO_DATE ->
-                    "You are running the latest official release (v${BuildConfig.VERSION_NAME})."
+                    "You are running the latest official release (v$currentVersionName)."
                 com.deckknob.app.data.model.update.VersionStatus.DOWNGRADE_REJECTED ->
                     "Version downgrade rejected for safety."
             }
 
             val info = AppUpdateInfo(
-                installedVersionCode = BuildConfig.VERSION_CODE,
-                installedVersionName = BuildConfig.VERSION_NAME,
+                installedVersionCode = currentVersionCode,
+                installedVersionName = currentVersionName,
                 latestVersionCode = parsedVersionCode,
                 latestVersionName = parsedVersionName,
                 releaseTitle = releaseTitle,
@@ -162,7 +171,7 @@ class AppUpdateRepository @Inject constructor(
 
             DeckKnobLogger.i(
                 DeckKnobLogger.Tag.FIRESTORE,
-                "Update check completed: status=$versionStatus, available=$isAvailable (installed=${BuildConfig.VERSION_CODE}, latest=$parsedVersionCode)"
+                "Update check completed: status=$versionStatus, available=$isAvailable (installed=$currentVersionCode, latest=$parsedVersionCode)"
             )
             Result.success(info)
         } catch (e: Exception) {
@@ -173,13 +182,15 @@ class AppUpdateRepository @Inject constructor(
 
     private fun buildFallbackUpdateInfo(timestamp: Long, errorReason: String = ""): AppUpdateInfo {
         val config = remoteConfigRepository.config.value
+        val currentVersionCode = installedVersionCode
+        val currentVersionName = installedVersionName
         val versionStatus = when {
-            config.latestVersionCode > BuildConfig.VERSION_CODE -> com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
-            config.latestVersionCode == BuildConfig.VERSION_CODE -> com.deckknob.app.data.model.update.VersionStatus.UP_TO_DATE
+            config.latestVersionCode > currentVersionCode -> com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
+            config.latestVersionCode == currentVersionCode -> com.deckknob.app.data.model.update.VersionStatus.UP_TO_DATE
             else -> com.deckknob.app.data.model.update.VersionStatus.AHEAD_OF_RELEASE
         }
         val isAvailable = versionStatus == com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE
-        val isMandatory = config.isMandatoryUpdateRequired(BuildConfig.VERSION_CODE)
+        val isMandatory = config.isMandatoryUpdateRequired(currentVersionCode)
         val fallbackApkUrl = if (config.hasValidHttpsUpdateUrl()) config.updateUrl.trim() else ""
 
         val statusMsg = if (errorReason.isNotBlank()) {
@@ -187,7 +198,7 @@ class AppUpdateRepository @Inject constructor(
         } else {
             when (versionStatus) {
                 com.deckknob.app.data.model.update.VersionStatus.AHEAD_OF_RELEASE ->
-                    "Installed build (v${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}) is ahead of remote config (v${config.latestVersionName}, build ${config.latestVersionCode})."
+                    "Installed build (v$currentVersionName, build $currentVersionCode) is ahead of remote config (v${config.latestVersionName}, build ${config.latestVersionCode})."
                 com.deckknob.app.data.model.update.VersionStatus.UPDATE_AVAILABLE ->
                     "Update available via remote config."
                 else ->
@@ -196,8 +207,8 @@ class AppUpdateRepository @Inject constructor(
         }
 
         return AppUpdateInfo(
-            installedVersionCode = BuildConfig.VERSION_CODE,
-            installedVersionName = BuildConfig.VERSION_NAME,
+            installedVersionCode = currentVersionCode,
+            installedVersionName = currentVersionName,
             latestVersionCode = config.latestVersionCode,
             latestVersionName = config.latestVersionName,
             releaseTitle = "DECKKNOB v${config.latestVersionName}",
@@ -270,9 +281,12 @@ class AppUpdateRepository @Inject constructor(
                         currentSection = ""
                     }
                 }
-            } else if (trimmed.startsWith("-") || trimmed.startsWith("*")) {
-                val content = trimmed.removePrefix("-").removePrefix("*").trim()
-                if (content.isNotBlank() && !content.startsWith("**")) {
+            } else if ((trimmed.startsWith("- ") || trimmed.startsWith("* ")) && !trimmed.startsWith("**")) {
+                val content = trimmed.removePrefix("- ").removePrefix("* ")
+                    .replace("**", "")
+                    .replace("`", "")
+                    .trim()
+                if (content.isNotBlank()) {
                     when (currentSection) {
                         "features" -> features.add(content)
                         "fixes" -> fixes.add(content)

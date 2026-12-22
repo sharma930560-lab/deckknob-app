@@ -12,7 +12,9 @@ import com.deckknob.app.data.repository.AppUpdateRepository
 import com.deckknob.app.data.repository.RemoteConfigRepository
 import com.deckknob.app.util.ApkDownloadManager
 import com.deckknob.app.util.ApkInstaller
+import com.deckknob.app.util.ApkSecurityVerifier
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class UpdateCenterViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val appUpdateRepository: AppUpdateRepository,
     private val remoteConfigRepository: RemoteConfigRepository,
     private val downloadManager: ApkDownloadManager,
@@ -43,8 +46,8 @@ class UpdateCenterViewModel @Inject constructor(
     var showPermissionRationaleDialog by mutableStateOf(false)
     var verifiedApkFile by mutableStateOf<File?>(null)
 
-    val installedVersionName: String = BuildConfig.VERSION_NAME
-    val installedVersionCode: Int = BuildConfig.VERSION_CODE
+    val installedVersionName: String = ApkSecurityVerifier.getInstalledVersionName(context)
+    val installedVersionCode: Int = ApkSecurityVerifier.getInstalledVersionCode(context)
 
     init {
         checkForUpdates()

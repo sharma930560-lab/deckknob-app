@@ -133,6 +133,12 @@ export function StoryViewerModal({
       aria-modal="true"
       aria-label="Story viewer"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 pt-safe pb-safe"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          if (showViewers) setShowViewers(false);
+          else onClose();
+        }
+      }}
       onTouchStart={(e) => {
         if (showViewers) return;
         touchStartX.current = e.touches[0].clientX;
@@ -148,7 +154,10 @@ export function StoryViewerModal({
         touchStartX.current = null;
       }}
     >
-      <div className="relative h-full w-full max-w-md overflow-hidden bg-[#0A0A0C] sm:h-[88dvh] sm:rounded-3xl sm:border sm:border-[#24242D]">
+      <div
+        className="relative h-full w-full max-w-md overflow-hidden bg-[#0A0A0C] sm:h-[88dvh] sm:rounded-3xl sm:border sm:border-[#24242D]"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Progress Bars */}
         <div className="absolute inset-x-3 top-3 z-20 flex gap-1">
           {stories.map((s, i) => (

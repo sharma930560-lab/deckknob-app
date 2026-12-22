@@ -18,6 +18,7 @@ import { useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CreateKlypModal } from '../components/CreateKlypModal';
 import { CreatePostModal } from '../components/CreatePostModal';
+import { ChristmasBackgroundLayer, ChristmasTopGarland, SantaHatAccent } from '../components/ChristmasThemeOverlay';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useAuthStore } from '../stores/authStore';
 import { useUIStore } from '../stores/uiStore';
@@ -87,10 +88,17 @@ export function AppShell() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] bg-[#0A0A0C] text-[#F0F0F5]">
-      {/* Desktop / Tablet Sidebar */}
-      <aside className="hidden md:flex md:w-60 lg:w-64 md:shrink-0 md:flex-col md:border-r md:border-[#24242D] md:bg-[#0D0D10] md:sticky md:top-0 md:h-[100dvh] pt-safe pb-safe">
-        <div className="px-5 py-5">
+    <div className="relative flex min-h-[100dvh] bg-[#0A0A0C] text-[#F0F0F5]">
+      {/* Strictly BACKGROUND-ONLY (z-0) snowfall & winter aurora */}
+      <ChristmasBackgroundLayer />
+
+      {/* Minimal top-bezel fairy-light garland (does not overlap posts/media) */}
+      <ChristmasTopGarland />
+
+      {/* Desktop / Tablet Sidebar — FIXED so it stays pinned while Feed scrolls */}
+      <aside className="hidden md:flex md:w-60 lg:w-64 md:flex-col md:border-r md:border-[#24242D]/90 md:bg-[#0B0B0F]/88 md:backdrop-blur-2xl md:fixed md:inset-y-0 md:left-0 md:z-30 pt-safe pb-safe">
+        <div className="relative px-5 py-5">
+          <SantaHatAccent className="absolute left-3 top-1.5 z-10 h-8 w-8" />
           <DeckKnobLogo />
         </div>
 
@@ -144,17 +152,18 @@ export function AppShell() {
           </button>
         </nav>
 
-        <div className="border-t border-[#24242D] p-4 text-xs text-[#5A5A6A]">
+        <div className="border-t border-[#24242D]/80 p-4 text-xs text-[#5A5A6A]">
           <p className="font-semibold text-[#8E8E9F]">Shared Platform</p>
           <p className="mt-0.5">Android · iOS · Web</p>
         </div>
       </aside>
 
-      {/* Main Column */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      {/* Main Column — sits at z-10 strictly ABOVE background snowfall */}
+      <div className="relative z-10 flex min-w-0 flex-1 flex-col md:pl-60 lg:pl-64">
         {/* Mobile Top Bar (matches Android FeedScreen header) */}
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#24242D] bg-[#0A0A0C]/90 px-3 py-2 backdrop-blur-xl pt-safe md:hidden">
-          <div className="shrink-0">
+          <div className="relative shrink-0">
+            <SantaHatAccent className="absolute -left-2 -top-3 z-10 h-6 w-6" />
             <DeckKnobLogo size={22} />
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
