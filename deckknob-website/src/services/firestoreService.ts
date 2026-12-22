@@ -258,27 +258,26 @@ export const firestoreService = {
       onData(items);
     };
 
-    const nowDate = new Date();
     const unsubs: Array<() => void> = [];
 
-    // 1. Active public/non-expired stories (matches firestore.rules: expiresAt > request.time)
-    const publicQuery = query(
-      collection(db, 'stories'),
-      where('expiresAt', '>', nowDate),
-      orderBy('expiresAt', 'desc'),
-      limit(50)
+    // 1. Narrowly scoped publicStories projection (no composite index, statically provable by Firestore rules!)
+    const publicProjQuery = query(
+      collection(db, 'publicStories'),
+      where('audience', '==', 'everyone'),
+      where('isArchived', '==', false),
+      limit(80)
     );
     unsubs.push(
       onSnapshot(
-        publicQuery,
+        publicProjQuery,
         (snap) => {
           for (const d of snap.docs) {
             activeById.set(d.id, mapStory(d));
           }
           emit();
         },
-        () => {
-          // If a private/followers-only story blocked the broad query, keep any own stories visible.
+        (err) => {
+          console.warn('[DECKKNOB][publicStories]', err.code, err.message);
           emit();
         }
       )
@@ -443,8 +442,9 @@ export const firestoreService = {
   }): Promise<string> {
     if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured. Add VITE_FIREBASE_* keys to .env.');
     const ref = doc(collection(db, 'stories'));
+    const audience = params.privacy ?? 'everyone';
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    await setDoc(ref, {
+    const storyDocData = {
       id: ref.id,
       authorId: params.user.uid,
       authorUsername: params.user.username,
@@ -454,21 +454,43 @@ export const firestoreService = {
       media_type: params.mediaType,
       mediaType: params.mediaType,
       caption: params.caption ?? '',
-      audience: params.privacy ?? 'everyone',
-      privacy: params.privacy ?? 'everyone',
+      audience,
+      privacy: audience,
       mentions: params.mentions ?? [],
       viewers: [],
       isArchived: false,
       isDraft: false,
       createdAt: serverTimestamp(),
       expiresAt,
-    });
+    };
+    await setDoc(ref, storyDocData);
+    // Write minimal publicStories projection only when eligible (cross-checked by Firestore rules)
+    if (audience === 'everyone' && !params.user.isPrivate) {
+      await setDoc(doc(db, 'publicStories', ref.id), {
+        id: ref.id,
+        authorId: params.user.uid,
+        authorUsername: params.user.username,
+        authorAvatar: params.user.avatar,
+        mediaUrl: params.mediaUrl,
+        mediaType: params.mediaType,
+        caption: params.caption ?? '',
+        audience: 'everyone',
+        isArchived: false,
+        createdAt: serverTimestamp(),
+        expiresAt,
+      }).catch((err) => {
+        console.warn('[DECKKNOB][publicStories:create]', err);
+      });
+    }
     return ref.id;
   },
 
   async deleteStory(storyId: string): Promise<void> {
     if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured.');
-    await deleteDoc(doc(db, 'stories', storyId));
+    await Promise.all([
+      deleteDoc(doc(db, 'stories', storyId)),
+      deleteDoc(doc(db, 'publicStories', storyId)).catch(() => undefined),
+    ]);
   },
 
   async toggleStoryLike(

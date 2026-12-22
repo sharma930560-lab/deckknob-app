@@ -2,6 +2,7 @@ import { ImagePlus, X } from 'lucide-react';
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useToast } from '../contexts/ToastContext';
 import { firestoreService } from '../services/firestoreService';
+import { uploadMediaToCloudinary } from '../services/mediaUpload';
 import { useAuthStore } from '../stores/authStore';
 import { extractMentions } from '../utilities/format';
 
@@ -13,6 +14,7 @@ interface StoryEditorModalProps {
 export function StoryEditorModal({ open, onClose }: StoryEditorModalProps) {
   const user = useAuthStore((s) => s.user);
   const { showToast } = useToast();
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [mediaType, setMediaType] = useState<'image' | 'video'>('image');
   const [caption, setCaption] = useState('');
@@ -31,14 +33,24 @@ export function StoryEditorModal({ open, onClose }: StoryEditorModalProps) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+      showToast('Please select a supported image or video file.', 'error');
+      return;
+    }
+    const maxBytes = file.type.startsWith('video/') ? 50 * 1024 * 1024 : 15 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      showToast(file.type.startsWith('video/') ? 'Video must be under 50 MB.' : 'Image must be under 15 MB.', 'error');
+      return;
+    }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setSelectedFile(file);
     setMediaType(file.type.startsWith('video/') ? 'video' : 'image');
     setPreviewUrl(URL.createObjectURL(file));
   };
 
   const handlePublish = async (e: FormEvent) => {
     e.preventDefault();
-    if (!previewUrl) {
+    if (!selectedFile || !previewUrl) {
       showToast('Select an image or video first.', 'error');
       return;
     }
@@ -48,9 +60,10 @@ export function StoryEditorModal({ open, onClose }: StoryEditorModalProps) {
     }
     setPublishing(true);
     try {
+      const secureUrl = await uploadMediaToCloudinary(selectedFile, 'stories');
       await firestoreService.createStory({
         user,
-        mediaUrl: previewUrl,
+        mediaUrl: secureUrl,
         mediaType,
         caption: caption.trim(),
         privacy,
@@ -58,6 +71,7 @@ export function StoryEditorModal({ open, onClose }: StoryEditorModalProps) {
       });
       showToast('Story published.', 'success');
       setCaption('');
+      setSelectedFile(null);
       setPreviewUrl(null);
       onClose();
     } catch (err) {
