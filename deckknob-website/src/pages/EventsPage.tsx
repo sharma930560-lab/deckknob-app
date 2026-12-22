@@ -1,4 +1,4 @@
-import { Calendar, Edit, MapPin, Plus, Search, Share2, Trash2, Users, X } from 'lucide-react';
+import { Calendar, Edit, MapPin, MoreVertical, Plus, Search, Share2, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useToast } from '../contexts/ToastContext';
 import { DECKKNOB_GENRES, type EventItem } from '../models/types';
@@ -18,6 +18,7 @@ export function EventsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<EventItem | null>(null);
   const [deleting, setDeleting] = useState<EventItem | null>(null);
+  const [menuEventId, setMenuEventId] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [venue, setVenue] = useState('');
@@ -212,19 +213,55 @@ export function EventsPage() {
                       <h2 className="font-bold text-[#F0F0F5]">
                         {expired && isOwner ? `${ev.title} (Expired • Only visible to you)` : ev.title}
                       </h2>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <button type="button" onClick={() => handleShare(ev)} aria-label="Share event" className="p-1.5 text-[#8E8E9F] hover:text-[#DFE104]">
-                          <Share2 className="h-4 w-4" />
+                      <div className="relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setMenuEventId(menuEventId === ev.id ? null : ev.id)}
+                          aria-label="Event options"
+                          className="rounded-full p-1.5 text-[#8E8E9F] hover:bg-[#1E1E26] hover:text-[#F0F0F5]"
+                        >
+                          <MoreVertical className="h-4 w-4" />
                         </button>
-                        {isOwner && (
-                          <>
-                            <button type="button" onClick={() => openEdit(ev)} aria-label="Edit event" className="p-1.5 text-[#8E8E9F] hover:text-[#DFE104]">
-                              <Edit className="h-4 w-4" />
+                        {menuEventId === ev.id && (
+                          <div className="absolute right-0 top-9 z-20 w-44 rounded-xl border border-[#24242D] bg-[#0D0D10] p-1.5 shadow-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuEventId(null);
+                                void handleShare(ev);
+                              }}
+                              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#F0F0F5] hover:bg-[#1E1E26]"
+                            >
+                              <Share2 className="h-3.5 w-3.5" />
+                              Copy link
                             </button>
-                            <button type="button" onClick={() => setDeleting(ev)} aria-label="Delete event" className="p-1.5 text-[#8E8E9F] hover:text-[#FF453A]">
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </>
+                            {isOwner && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMenuEventId(null);
+                                    openEdit(ev);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#F0F0F5] hover:bg-[#1E1E26]"
+                                >
+                                  <Edit className="h-3.5 w-3.5" />
+                                  Edit event
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMenuEventId(null);
+                                    setDeleting(ev);
+                                  }}
+                                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold text-[#FF453A] hover:bg-[#2A1111]"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete event
+                                </button>
+                              </>
+                            )}
+                          </div>
                         )}
                       </div>
                     </div>

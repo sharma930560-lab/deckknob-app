@@ -27,6 +27,7 @@ import type {
   NotificationItem,
   PostItem,
   StoryItem,
+  StoryHighlight,
 } from '../models/types';
 import { extractHashtags, extractMentions } from '../utilities/format';
 import { db, isFirebaseConfigured } from './firebase';
@@ -467,6 +468,210 @@ export const firestoreService = {
     await deleteDoc(doc(db, 'stories', storyId));
   },
 
+  async toggleStoryLike(
+    storyId: string,
+    user: DeckKnobUser,
+    currentlyLiked: boolean,
+    authorId?: string
+  ): Promise<boolean> {
+    if (!db || !isFirebaseConfigured || !storyId || !user?.uid) return currentlyLiked;
+    const nextLiked = !currentlyLiked;
+    const storyRef = doc(db, 'stories', storyId);
+    await updateDoc(storyRef, {
+      likedBy: nextLiked ? arrayUnion(user.uid) : arrayRemove(user.uid),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(
+      doc(db, 'stories', storyId, 'views', user.uid),
+      {
+        uid: user.uid,
+        username: user.username,
+        avatar: user.avatar,
+        liked: nextLiked,
+        viewedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    if (nextLiked && authorId && authorId !== user.uid) {
+      await firestoreService.createNotification({
+        targetUid: authorId,
+        type: 'story_like',
+        fromUser: user,
+        message: 'liked your story.',
+        referenceId: storyId,
+        targetRoute: `/profile/${user.uid}`,
+      }).catch(() => undefined);
+    }
+    return nextLiked;
+  },
+
+  async sendStoryReply(story: StoryItem, user: DeckKnobUser, replyText: string): Promise<void> {
+    if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured.');
+    const trimmed = replyText.trim();
+    if (!trimmed) return;
+    await addDoc(collection(db, 'storyReplies'), {
+      storyId: story.id,
+      storyAuthorId: story.authorId,
+      authorId: user.uid,
+      text: trimmed,
+      createdAt: serverTimestamp(),
+    });
+    if (story.authorId && story.authorId !== user.uid) {
+      try {
+        const chatId = [user.uid, story.authorId].sort().join('_');
+        await setDoc(
+          doc(db, 'chats', chatId),
+          {
+            id: chatId,
+            type: 'direct',
+            participants: [user.uid, story.authorId].sort(),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        await firestoreService.sendMessage(chatId, user, `Replied to your story: ${trimmed}`);
+      } catch {
+        // DM mirror is best-effort if chat rules deny
+      }
+      await firestoreService.createNotification({
+        targetUid: story.authorId,
+        type: 'story_reply',
+        fromUser: user,
+        message: `replied to your story: "${trimmed.slice(0, 80)}"`,
+        referenceId: story.id,
+        targetRoute: `/messages`,
+      }).catch(() => undefined);
+    }
+  },
+
+  async getArchivedStories(uid: string): Promise<StoryItem[]> {
+    if (!db || !isFirebaseConfigured || !uid) return [];
+    const snap = await getDocs(
+      query(collection(db, 'stories'), where('authorId', '==', uid), limit(80))
+    );
+    return snap.docs
+      .map((d) => {
+        const x = d.data();
+        const createdAtMs = toMillis(x.createdAt);
+        const expiresAtMs = toMillis(x.expiresAt) || createdAtMs + 24 * 60 * 60 * 1000;
+        const viewers = Array.isArray(x.viewers) ? x.viewers.map(String) : [];
+        const likedBy = Array.isArray(x.likedBy) ? x.likedBy.map(String) : [];
+        return {
+          id: d.id,
+          authorId: String(x.authorId ?? uid),
+          authorUsername: String(x.authorUsername ?? ''),
+          authorAvatar: String(x.authorAvatar ?? ''),
+          mediaUrl: String(x.mediaUrl ?? x.media_url ?? ''),
+          mediaType: (x.mediaType ?? x.media_type) === 'video' ? ('video' as const) : ('image' as const),
+          caption: String(x.caption ?? ''),
+          viewers,
+          likedBy,
+          isArchived: Boolean(x.isArchived) || expiresAtMs <= Date.now(),
+          createdAtMs,
+          expiresAtMs,
+          seenByMe: true,
+        };
+      })
+      .filter((s) => Boolean(s.mediaUrl))
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  },
+
+  async getHighlights(ownerUid: string): Promise<StoryHighlight[]> {
+    if (!db || !isFirebaseConfigured || !ownerUid) return [];
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'storyHighlights'), where('ownerId', '==', ownerUid), limit(30))
+      );
+      return snap.docs
+        .map((d) => {
+          const x = d.data();
+          return {
+            id: d.id,
+            ownerId: String(x.ownerId ?? ownerUid),
+            title: String(x.title ?? 'Highlight'),
+            coverUrl: String(x.coverUrl ?? ''),
+            storyIds: Array.isArray(x.storyIds) ? x.storyIds.map(String) : [],
+            orderIndex: Number(x.orderIndex ?? 0),
+            createdAtMs: toMillis(x.createdAt),
+          };
+        })
+        .sort((a, b) => a.orderIndex - b.orderIndex || b.createdAtMs - a.createdAtMs);
+    } catch {
+      return [];
+    }
+  },
+
+  async createHighlight(params: {
+    ownerId: string;
+    title: string;
+    coverUrl: string;
+    storyIds: string[];
+  }): Promise<StoryHighlight> {
+    if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured.');
+    const cleanTitle = params.title.trim();
+    if (!cleanTitle) throw new Error('Highlight title is required.');
+    const ref = doc(collection(db, 'storyHighlights'));
+    const storyIds = Array.from(new Set(params.storyIds.filter(Boolean)));
+    await setDoc(ref, {
+      id: ref.id,
+      ownerId: params.ownerId,
+      title: cleanTitle,
+      coverUrl: params.coverUrl,
+      storyIds,
+      orderIndex: 0,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: ref.id,
+      ownerId: params.ownerId,
+      title: cleanTitle,
+      coverUrl: params.coverUrl,
+      storyIds,
+      orderIndex: 0,
+      createdAtMs: Date.now(),
+    };
+  },
+
+  async deleteHighlight(highlightId: string): Promise<void> {
+    if (!db || !isFirebaseConfigured) throw new Error('Firebase is not configured.');
+    await deleteDoc(doc(db, 'storyHighlights', highlightId));
+  },
+
+  async getStoriesByIds(storyIds: string[]): Promise<StoryItem[]> {
+    if (!db || !isFirebaseConfigured || storyIds.length === 0) return [];
+    const results: StoryItem[] = [];
+    await Promise.all(
+      storyIds.slice(0, 30).map(async (sid) => {
+        try {
+          const snap = await getDoc(doc(db!, 'stories', sid));
+          if (!snap.exists()) return;
+          const x = snap.data();
+          const createdAtMs = toMillis(x.createdAt);
+          const expiresAtMs = toMillis(x.expiresAt) || createdAtMs + 24 * 60 * 60 * 1000;
+          results.push({
+            id: snap.id,
+            authorId: String(x.authorId ?? ''),
+            authorUsername: String(x.authorUsername ?? ''),
+            authorAvatar: String(x.authorAvatar ?? ''),
+            mediaUrl: String(x.mediaUrl ?? x.media_url ?? ''),
+            mediaType: (x.mediaType ?? x.media_type) === 'video' ? 'video' : 'image',
+            caption: String(x.caption ?? ''),
+            viewers: Array.isArray(x.viewers) ? x.viewers.map(String) : [],
+            likedBy: Array.isArray(x.likedBy) ? x.likedBy.map(String) : [],
+            isArchived: Boolean(x.isArchived),
+            createdAtMs,
+            expiresAtMs,
+            seenByMe: true,
+          });
+        } catch {
+          // ignore inaccessible story
+        }
+      })
+    );
+    return results.sort((a, b) => a.createdAtMs - b.createdAtMs);
+  },
+
   async getActiveStoriesByUser(authorUid: string, currentUid = ''): Promise<StoryItem[]> {
     if (!db || !isFirebaseConfigured || !authorUid) return [];
     try {
@@ -548,8 +753,80 @@ export const firestoreService = {
   },
 
   async markNotificationRead(notificationId: string): Promise<void> {
-    if (!db || !isFirebaseConfigured) return;
-    await updateDoc(doc(db, 'notifications', notificationId), { read: true });
+    if (!db || !isFirebaseConfigured || !notificationId) return;
+    await updateDoc(doc(db, 'notifications', notificationId), { read: true, is_read: true });
+  },
+
+  async markAllNotificationsRead(uid: string): Promise<void> {
+    if (!db || !isFirebaseConfigured || !uid) return;
+    const snap = await getDocs(
+      query(collection(db, 'notifications'), where('targetUid', '==', uid), limit(60))
+    );
+    const batch = snap.docs
+      .filter((d) => !Boolean(d.data().read ?? d.data().is_read))
+      .map((d) => updateDoc(doc(db!, 'notifications', d.id), { read: true, is_read: true }));
+    await Promise.all(batch);
+  },
+
+  async createNotification(params: {
+    targetUid: string;
+    type: NotificationItem['type'];
+    fromUser: DeckKnobUser;
+    message: string;
+    referenceId?: string;
+    targetRoute?: string;
+  }): Promise<void> {
+    if (!db || !isFirebaseConfigured || !params.targetUid || params.targetUid === params.fromUser.uid) return;
+    await addDoc(collection(db, 'notifications'), {
+      targetUid: params.targetUid,
+      type: params.type,
+      notification_type: params.type,
+      fromUid: params.fromUser.uid,
+      fromUsername: params.fromUser.username,
+      fromName: params.fromUser.displayName || params.fromUser.username,
+      senderUsername: params.fromUser.username,
+      fromAvatar: params.fromUser.avatar || '',
+      message: params.message,
+      referenceId: params.referenceId ?? '',
+      targetRoute: params.targetRoute ?? `/profile/${params.fromUser.uid}`,
+      read: false,
+      is_read: false,
+      createdAt: serverTimestamp(),
+      created_at: serverTimestamp(),
+    });
+  },
+
+  async acceptFollowRequest(currentUser: DeckKnobUser, requesterUid: string, notificationId: string): Promise<void> {
+    if (!db || !isFirebaseConfigured || !currentUser.uid || !requesterUid) return;
+    await Promise.all([
+      setDoc(doc(db, 'following', requesterUid, 'userFollowing', currentUser.uid), {
+        uid: currentUser.uid,
+        createdAt: serverTimestamp(),
+      }),
+      setDoc(doc(db, 'followers', currentUser.uid, 'userFollowers', requesterUid), {
+        uid: requesterUid,
+        createdAt: serverTimestamp(),
+      }),
+      updateDoc(doc(db, 'notifications', notificationId), {
+        type: 'follow',
+        notification_type: 'follow',
+        message: 'started following you.',
+        read: true,
+        is_read: true,
+      }),
+    ]);
+    await firestoreService.createNotification({
+      targetUid: requesterUid,
+      type: 'follow_accepted',
+      fromUser: currentUser,
+      message: 'accepted your follow request.',
+      targetRoute: `/profile/${currentUser.uid}`,
+    }).catch(() => undefined);
+  },
+
+  async rejectFollowRequest(notificationId: string): Promise<void> {
+    if (!db || !isFirebaseConfigured || !notificationId) return;
+    await deleteDoc(doc(db, 'notifications', notificationId));
   },
 
   subscribeUserPosts(uid: string, onData: (posts: PostItem[]) => void): () => void {
@@ -1070,7 +1347,7 @@ export const firestoreService = {
       onData([]);
       return () => undefined;
     }
-    const q = query(collection(db, 'notifications'), where('targetUid', '==', uid), limit(50));
+    const q = query(collection(db, 'notifications'), where('targetUid', '==', uid), limit(60));
     return onSnapshot(
       q,
       (snap) => {
@@ -1078,15 +1355,32 @@ export const firestoreService = {
           snap.docs
             .map((d) => {
               const x = d.data();
+              const rawType = String(x.type ?? x.notification_type ?? 'system').toLowerCase();
+              const type: NotificationItem['type'] =
+                rawType === 'story_like' ||
+                rawType === 'story_reply' ||
+                rawType === 'follow_request' ||
+                rawType === 'follow_accepted' ||
+                rawType === 'like' ||
+                rawType === 'comment' ||
+                rawType === 'follow' ||
+                rawType === 'mention' ||
+                rawType === 'message' ||
+                rawType === 'event'
+                  ? rawType
+                  : 'system';
+              const fromUid = String(x.fromUid ?? '');
               return {
                 id: d.id,
-                type: (x.type as NotificationItem['type']) ?? 'system',
-                actorName: String(x.fromName ?? x.actorName ?? 'DECKKNOB'),
+                type,
+                fromUid: fromUid || undefined,
+                actorName: String(x.fromName ?? x.fromUsername ?? x.senderUsername ?? x.actorName ?? 'DECKKNOB'),
                 actorAvatar: String(x.fromAvatar ?? ''),
                 message: String(x.message ?? x.body ?? ''),
-                targetRoute: String(x.targetRoute ?? '/'),
-                read: Boolean(x.read),
-                createdAtMs: toMillis(x.createdAt),
+                referenceId: String(x.referenceId ?? '') || undefined,
+                targetRoute: String(x.targetRoute ?? (fromUid ? `/profile/${fromUid}` : '/')),
+                read: Boolean(x.read ?? x.is_read ?? false),
+                createdAtMs: toMillis(x.createdAt ?? x.created_at),
               };
             })
             .sort((a, b) => b.createdAtMs - a.createdAtMs)
