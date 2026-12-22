@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -719,49 +720,229 @@ fun ProfileScreen(
                                 EmptyTabState(
                                     icon = Icons.Default.Lock,
                                     title = "PRIVATE VAULT",
-                                    subtitle = "Saved posts are only visible to the account owner."
-                                )
-                            } else if (viewModel.savedPosts.isEmpty()) {
-                                EmptyTabState(
-                                    icon = Icons.Default.BookmarkBorder,
-                                    title = "SAVED VAULT",
-                                    subtitle = "Only you can see what you've saved for later."
+                                    subtitle = "Saved posts, Klyps, and songs are only visible to the account owner."
                                 )
                             } else {
+                                var savedSection by remember { mutableStateOf("all") }
+                                val allSongs = remember(viewModel.demoPlaylists) {
+                                    viewModel.demoPlaylists.flatMap { it.tracks }
+                                }
+                                val sections = listOf(
+                                    "all" to "All (${viewModel.savedPosts.size + viewModel.savedKlyps.size + allSongs.size})",
+                                    "posts" to "Posts (${viewModel.savedPosts.size})",
+                                    "klyps" to "Klyps (${viewModel.savedKlyps.size})",
+                                    "songs" to "Songs (${allSongs.size})"
+                                )
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    viewModel.savedPosts.chunked(3).forEach { rowPosts ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            rowPosts.forEach { post ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .aspectRatio(1f)
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(Color(0xFF18181B))
-                                                        .border(0.5.dp, Color(0xFF27272A), RoundedCornerShape(8.dp))
-                                                        .clickable(enabled = post.id.isNotBlank()) {
-                                                            onOpenPostDetail?.invoke(post.id)
-                                                        }
-                                                ) {
-                                                    AsyncImage(
-                                                        model = post.mediaUrl,
-                                                        contentDescription = post.caption.ifBlank { "Saved post" },
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        contentScale = ContentScale.Crop
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        sections.forEach { (id, label) ->
+                                            val active = savedSection == id
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(if (active) Color(0xFFDFE104) else Color(0xFF18181B))
+                                                    .border(
+                                                        1.dp,
+                                                        if (active) Color(0xFFDFE104) else Color(0xFF27272A),
+                                                        RoundedCornerShape(50)
                                                     )
-                                                }
-                                            }
-                                            repeat(3 - rowPosts.size) {
-                                                Spacer(modifier = Modifier.weight(1f))
+                                                    .clickable { savedSection = id }
+                                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (active) Color.Black else Color.LightGray
+                                                )
                                             }
                                         }
                                     }
+
+                                    if (savedSection == "all" && viewModel.savedPosts.isEmpty() && viewModel.savedKlyps.isEmpty() && allSongs.isEmpty()) {
+                                        EmptyTabState(
+                                            icon = Icons.Default.BookmarkBorder,
+                                            title = "SAVED VAULT",
+                                            subtitle = "Your saved Posts, Klyps, and Songs appear here in separate sections."
+                                        )
+                                    }
+
+                                    if (savedSection == "all" || savedSection == "posts") {
+                                        if (viewModel.savedPosts.isNotEmpty()) {
+                                            Text(
+                                                text = "SAVED POSTS (${viewModel.savedPosts.size})",
+                                                color = Color(0xFFDFE104),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                letterSpacing = 1.sp
+                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                viewModel.savedPosts.chunked(3).forEach { rowPosts ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        rowPosts.forEach { post ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .aspectRatio(1f)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(Color(0xFF18181B))
+                                                                    .border(0.5.dp, Color(0xFF27272A), RoundedCornerShape(8.dp))
+                                                                    .clickable(enabled = post.id.isNotBlank()) {
+                                                                        onOpenPostDetail?.invoke(post.id)
+                                                                    }
+                                                            ) {
+                                                                AsyncImage(
+                                                                    model = post.mediaUrl,
+                                                                    contentDescription = post.caption.ifBlank { "Saved post" },
+                                                                    modifier = Modifier.fillMaxSize(),
+                                                                    contentScale = ContentScale.Crop
+                                                                )
+                                                            }
+                                                        }
+                                                        repeat(3 - rowPosts.size) {
+                                                            Spacer(modifier = Modifier.weight(1f))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if (savedSection == "posts") {
+                                            EmptyTabState(
+                                                icon = Icons.Default.GridOn,
+                                                title = "NO SAVED POSTS",
+                                                subtitle = "Tap Save from any post's 3-dot menu to keep it here."
+                                            )
+                                        }
+                                    }
+
+                                    if (savedSection == "all" || savedSection == "klyps") {
+                                        if (viewModel.savedKlyps.isNotEmpty()) {
+                                            Text(
+                                                text = "SAVED KLYPS (${viewModel.savedKlyps.size})",
+                                                color = Color(0xFFDFE104),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                letterSpacing = 1.sp
+                                            )
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                viewModel.savedKlyps.chunked(3).forEach { rowKlyps ->
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                    ) {
+                                                        rowKlyps.forEach { reel ->
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .aspectRatio(0.75f)
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .background(Color(0xFF18181B))
+                                                                    .border(0.5.dp, Color(0xFF27272A), RoundedCornerShape(8.dp))
+                                                            ) {
+                                                                AsyncImage(
+                                                                    model = reel.displayMediaUrl,
+                                                                    contentDescription = reel.caption.ifBlank { "Saved Klyp" },
+                                                                    modifier = Modifier.fillMaxSize(),
+                                                                    contentScale = ContentScale.Crop
+                                                                )
+                                                                Icon(
+                                                                    imageVector = Icons.Default.PlayArrow,
+                                                                    contentDescription = null,
+                                                                    tint = Color.White,
+                                                                    modifier = Modifier
+                                                                        .align(Alignment.BottomStart)
+                                                                        .padding(6.dp)
+                                                                        .size(18.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                        repeat(3 - rowKlyps.size) {
+                                                            Spacer(modifier = Modifier.weight(1f))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if (savedSection == "klyps") {
+                                            EmptyTabState(
+                                                icon = Icons.Default.PlayCircleOutline,
+                                                title = "NO SAVED KLYPS",
+                                                subtitle = "Tap Save on any Klyp to find it here anytime."
+                                            )
+                                        }
+                                    }
+
+                                    if (savedSection == "all" || savedSection == "songs") {
+                                        if (allSongs.isNotEmpty()) {
+                                            Text(
+                                                text = "SAVED SONGS (${allSongs.size})",
+                                                color = Color(0xFFDFE104),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp,
+                                                letterSpacing = 1.sp
+                                            )
+                                            allSongs.forEach { track ->
+                                                Card(
+                                                    colors = CardDefaults.cardColors(containerColor = Color(0xFF18181B)),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(12.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(40.dp)
+                                                                .clip(RoundedCornerShape(10.dp))
+                                                                .background(Color(0xFFDFE104).copy(alpha = 0.15f)),
+                                                            contentAlignment = Alignment.Center
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.MusicNote,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFFDFE104),
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        }
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(
+                                                                text = track.title,
+                                                                color = Color.White,
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 13.sp,
+                                                                maxLines = 1
+                                                            )
+                                                            Text(
+                                                                text = "${track.duration}s",
+                                                                color = Color.Gray,
+                                                                fontSize = 11.sp
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else if (savedSection == "songs") {
+                                            EmptyTabState(
+                                                icon = Icons.Default.MusicNote,
+                                                title = "NO SAVED SONGS",
+                                                subtitle = "Your uploaded DJ tracks and saved songs appear here."
+                                            )
+                                        }
+                                    }
+
                                     Spacer(modifier = Modifier.height(84.dp))
                                 }
                             }
