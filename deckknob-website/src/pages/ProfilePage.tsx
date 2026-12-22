@@ -48,6 +48,7 @@ const GENRE_OPTIONS = [
 ];
 
 type ProfileTab = 'posts' | 'klyps' | 'saved' | 'demos' | 'calendar';
+type SavedSection = 'all' | 'posts' | 'klyps' | 'songs';
 
 export function ProfilePage() {
   const { uid: routeUid } = useParams<{ uid?: string }>();
@@ -83,6 +84,7 @@ export function ProfilePage() {
     : null;
 
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
+  const [savedSection, setSavedSection] = useState<SavedSection>('all');
   const [userPosts, setUserPosts] = useState<PostItem[]>([]);
   const [userKlyps, setUserKlyps] = useState<KlypItem[]>([]);
   const [savedPosts, setSavedPosts] = useState<PostItem[]>([]);
@@ -563,73 +565,171 @@ export function ProfilePage() {
             />
           ) : loadingSaved ? (
             <p className="py-10 text-center text-sm text-[#8E8E9F]">Loading saved vault…</p>
-          ) : savedPosts.length === 0 && savedKlyps.length === 0 ? (
-            <EmptyTab
-              icon={<Bookmark className="h-8 w-8 text-[#DFE104]" />}
-              title="SAVED VAULT"
-              subtitle="Posts and Klyps you bookmark from the Feed or Klyps sync here across Android and Web."
-            />
           ) : (
-            <div className="space-y-5">
-              {savedPosts.length > 0 && (
-                <div>
-                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#8E8E9F]">Saved Posts ({savedPosts.length})</p>
-                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
-                    {savedPosts.map((p) => (
-                      <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl border border-[#24242D] bg-[#141418]">
-                        {p.mediaUrl ? (
-                          p.mediaType === 'video' ? (
-                            <video src={p.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+            <div className="space-y-4">
+              {/* Saved sub-section filter pills: All / Posts / Klyps / Songs */}
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {(
+                  [
+                    { id: 'all', label: `All (${savedPosts.length + savedKlyps.length + tracks.length})` },
+                    { id: 'posts', label: `Posts (${savedPosts.length})` },
+                    { id: 'klyps', label: `Klyps (${savedKlyps.length})` },
+                    { id: 'songs', label: `Songs (${tracks.length})` },
+                  ] as const
+                ).map((sec) => {
+                  const active = savedSection === sec.id;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => setSavedSection(sec.id)}
+                      className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'bg-[#DFE104] text-[#0A0A0C]'
+                          : 'border border-[#24242D] bg-[#141418] text-[#B0B0C0] hover:text-[#F0F0F5]'
+                      }`}
+                    >
+                      {sec.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {savedSection === 'all' &&
+                savedPosts.length === 0 &&
+                savedKlyps.length === 0 &&
+                tracks.length === 0 && (
+                  <EmptyTab
+                    icon={<Bookmark className="h-8 w-8 text-[#DFE104]" />}
+                    title="SAVED VAULT"
+                    subtitle="Your saved Posts, Klyps, and Songs appear here organized by section."
+                  />
+                )}
+
+              {(savedSection === 'all' || savedSection === 'posts') && (
+                savedPosts.length > 0 ? (
+                  <div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#8E8E9F]">
+                      Saved Posts ({savedPosts.length})
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                      {savedPosts.map((p) => (
+                        <div key={p.id} className="group relative aspect-square overflow-hidden rounded-xl border border-[#24242D] bg-[#141418]">
+                          {p.mediaUrl ? (
+                            p.mediaType === 'video' ? (
+                              <video src={p.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                            ) : (
+                              <img src={p.mediaUrl} alt={p.caption || 'Saved post'} loading="lazy" className="h-full w-full object-cover" />
+                            )
                           ) : (
-                            <img src={p.mediaUrl} alt={p.caption || 'Saved post'} loading="lazy" className="h-full w-full object-cover" />
-                          )
-                        ) : (
-                          <div className="flex h-full items-center justify-center p-2 text-center text-xs text-[#8E8E9F]">
-                            {p.caption || 'Text post'}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Remove saved post"
-                          onClick={async () => {
-                            if (!authUser?.uid) return;
-                            await firestoreService.togglePostSave(p.id, authUser.uid, false);
-                            setSavedPosts((prev) => prev.filter((item) => item.id !== p.id));
-                            showToast('Removed from saved.', 'success');
-                          }}
-                          className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1.5 text-[#DFE104]"
-                        >
-                          <Bookmark className="h-3.5 w-3.5 fill-[#DFE104]" />
-                        </button>
-                      </div>
-                    ))}
+                            <div className="flex h-full items-center justify-center p-2 text-center text-xs text-[#8E8E9F]">
+                              {p.caption || 'Text post'}
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remove saved post"
+                            onClick={async () => {
+                              if (!authUser?.uid) return;
+                              await firestoreService.togglePostSave(p.id, authUser.uid, false);
+                              setSavedPosts((prev) => prev.filter((item) => item.id !== p.id));
+                              showToast('Removed from saved.', 'success');
+                            }}
+                            className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1.5 text-[#DFE104]"
+                          >
+                            <Bookmark className="h-3.5 w-3.5 fill-[#DFE104]" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : savedSection === 'posts' ? (
+                  <EmptyTab
+                    icon={<Grid3X3 className="h-8 w-8 text-[#DFE104]" />}
+                    title="NO SAVED POSTS"
+                    subtitle="Tap Save from any post's 3-dot menu to keep it here."
+                  />
+                ) : null
               )}
-              {savedKlyps.length > 0 && (
-                <div>
-                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#8E8E9F]">Saved Klyps ({savedKlyps.length})</p>
-                  <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
-                    {savedKlyps.map((k) => (
-                      <div key={k.id} className="group relative aspect-[9/16] overflow-hidden rounded-xl border border-[#24242D] bg-black">
-                        <video src={k.videoUrl} poster={k.thumbnailUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
-                        <button
-                          type="button"
-                          aria-label="Remove saved Klyp"
-                          onClick={async () => {
-                            if (!authUser?.uid) return;
-                            await firestoreService.toggleReelSave(k.id, authUser.uid, false);
-                            setSavedKlyps((prev) => prev.filter((item) => item.id !== k.id));
-                            showToast('Removed from saved.', 'success');
-                          }}
-                          className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1.5 text-[#DFE104]"
-                        >
-                          <Bookmark className="h-3.5 w-3.5 fill-[#DFE104]" />
-                        </button>
-                      </div>
-                    ))}
+
+              {(savedSection === 'all' || savedSection === 'klyps') && (
+                savedKlyps.length > 0 ? (
+                  <div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#8E8E9F]">
+                      Saved Klyps ({savedKlyps.length})
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-2.5">
+                      {savedKlyps.map((k) => (
+                        <div key={k.id} className="group relative aspect-[9/16] overflow-hidden rounded-xl border border-[#24242D] bg-black">
+                          <video src={k.videoUrl} poster={k.thumbnailUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                          <button
+                            type="button"
+                            aria-label="Remove saved Klyp"
+                            onClick={async () => {
+                              if (!authUser?.uid) return;
+                              await firestoreService.toggleReelSave(k.id, authUser.uid, false);
+                              setSavedKlyps((prev) => prev.filter((item) => item.id !== k.id));
+                              showToast('Removed from saved.', 'success');
+                            }}
+                            className="absolute right-1.5 top-1.5 rounded-full bg-black/70 p-1.5 text-[#DFE104]"
+                          >
+                            <Bookmark className="h-3.5 w-3.5 fill-[#DFE104]" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : savedSection === 'klyps' ? (
+                  <EmptyTab
+                    icon={<Film className="h-8 w-8 text-[#DFE104]" />}
+                    title="NO SAVED KLYPS"
+                    subtitle="Tap Save on any Klyp to find it here anytime."
+                  />
+                ) : null
+              )}
+
+              {(savedSection === 'all' || savedSection === 'songs') && (
+                tracks.length > 0 ? (
+                  <div>
+                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-[#8E8E9F]">
+                      Saved Songs ({tracks.length})
+                    </p>
+                    <div className="space-y-2.5">
+                      {tracks.map((track) => (
+                        <div
+                          key={track.id}
+                          className="flex items-center justify-between gap-3 rounded-2xl border border-[#24242D] bg-[#141418] p-3.5"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#DFE104]/15 text-[#DFE104]">
+                              <Music className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-[#F0F0F5]">{track.title}</p>
+                              <p className="text-xs text-[#8E8E9F]">
+                                {track.genre || 'Electronic'} · {track.bpm ? `${track.bpm} BPM · ` : ''}
+                                {formatDuration(track.duration_seconds)}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('demos')}
+                            className="shrink-0 rounded-lg border border-[#24242D] bg-[#1E1E26] px-3 py-1.5 text-xs font-bold text-[#DFE104]"
+                          >
+                            Open
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : savedSection === 'songs' ? (
+                  <EmptyTab
+                    icon={<Music className="h-8 w-8 text-[#DFE104]" />}
+                    title="NO SAVED SONGS"
+                    subtitle="Uploaded DJ tracks and saved songs appear in this section."
+                  />
+                ) : null
               )}
             </div>
           )
